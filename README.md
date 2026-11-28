@@ -32,7 +32,7 @@ Flow is a free media and file downloader for iPhone (iOS 15+), made for personal
 
 **iPhone (iOS 15+)**
 
-1. Download the `.ipa` from the [iPhone release v1.0.37](https://github.com/Jo0sef/Flow/releases/tag/v1.0.37).
+1. Download the `.ipa` from the [iPhone release v1.0.38](https://github.com/Jo0sef/Flow/releases/tag/v1.0.38).
 2. Sideload it with [3uTools](https://www.3u.com/) or a similar tool (Sideloadly, AltStore) and a free Apple ID.
 3. A free Apple ID signs the app for 7 days. After that it stops opening and you need to sign it again with the same tool. Your downloaded files stay on the device.
 4. Flow shows a notice when a newer version is out. iOS cannot install updates by itself, so the notice opens the release page.
@@ -58,12 +58,12 @@ A new file is installed only if it parses, defines `flowExtract`, has a higher `
 
 | Platform | Version | Download |
 |---|---|---|
-| iPhone | 1.0.37 | [Flow-v1.0.37.ipa](https://github.com/Jo0sef/Flow/releases/tag/v1.0.37) |
+| iPhone | 1.0.38 | [Flow-v1.0.38.ipa](https://github.com/Jo0sef/Flow/releases/tag/v1.0.38) |
 | Android | 1.5.23 | [Flow-android-1.5.23.apk](https://github.com/Jo0sef/Flow/releases/tag/v1.5.23) |
 
 ## Build from source
 
-Source is in [`source/`](source). Note: this is the iPhone source as of 1.0.26; the published iPhone build is 1.0.37. The Android app is not in this repo. `build.sh` compiles `main.m` (the `p*.m` parts joined together) with clang and the iPhoneOS SDK. Put the binary, `Info.plist`, `extractors.js` and the icons in `Payload/Flow.app/`, zip `Payload` as an `.ipa`, then sign it with your Apple ID.
+Source is in [`source/`](source): the iPhone app as of 1.0.38 (single `main.m`, `Info.plist`, `assets/`). Run `build.sh` with clang, lld and an iPhoneOS SDK (see the header of the script) to get an unsigned `.ipa`, then sign it with your Apple ID. The old 1.0.26 split source is kept in `source/legacy-1.0.26/`. The Android app is not in this repo.
 
 ## Disclaimer
 

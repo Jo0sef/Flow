@@ -621,6 +621,7 @@ static BOOL TrashMove(NSString *path);
 @end
 @implementation Job @end
 
+static void KeepAlive(BOOL on);
 @interface Mgr : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic, strong) NSMutableArray<Job *> *jobs;
 @property(nonatomic, strong) NSURLSession *session;
@@ -753,11 +754,13 @@ static void SaveCoverSidecar(NSString *path, NSData *jpg) { if (jpg.length && pa
     return p;
 }
 - (void)beginBackground {
+    KeepAlive(YES);
     if (self.bgTask != UIBackgroundTaskInvalid && self.bgTask != 0) return;
     self.bgTask = [UIApplication.sharedApplication beginBackgroundTaskWithExpirationHandler:^{ [UIApplication.sharedApplication endBackgroundTask:self.bgTask]; self.bgTask = UIBackgroundTaskInvalid; }];
 }
 - (void)endBackgroundIfIdle {
     for (Job *j in self.jobs) if (j.state < 2 || j.state == 5) return;
+    KeepAlive(NO);
     if (self.bgTask != UIBackgroundTaskInvalid && self.bgTask != 0) { [UIApplication.sharedApplication endBackgroundTask:self.bgTask]; self.bgTask = UIBackgroundTaskInvalid; }
     dispatch_async(dispatch_get_main_queue(), ^{ [self.timer invalidate]; self.timer = nil; });
 }
@@ -2019,6 +2022,8 @@ static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void),
     [cv addSubview:br];
     // hero
     GradCircle *hero = [GradCircle new]; hero.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:hero];
+    hero.userInteractionEnabled = YES; [hero addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(heroTapped)]];
+    hero.isAccessibilityElement = YES; hero.accessibilityLabel = L(@"Download", @"تنزيل"); hero.accessibilityTraits = UIAccessibilityTraitButton;
     UIImageView *hi = [[UIImageView alloc] initWithImage:Sym(@"arrow.down", 44, UIFontWeightHeavy)]; hi.translatesAutoresizingMaskIntoConstraints = NO; hi.tintColor = UIColor.whiteColor; [hero addSubview:hi];
     UILabel *hs = Label(@"Paste a link, get your file.", 16, UIFontWeightSemibold, UIColor.secondaryLabelColor); hs.textAlignment = NSTextAlignmentCenter; [cv addSubview:hs];
     // feature strip
@@ -2090,6 +2095,12 @@ static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void),
     self.toast.text = T(m);
     [UIView animateWithDuration:0.2 animations:^{ self.toast.alpha = 1; } completion:^(BOOL f) {
         [UIView animateWithDuration:0.3 delay:1.6 options:0 animations:^{ self.toast.alpha = 0; } completion:nil]; }];
+}
+- (void)heroTapped {
+    // The big circle: paste from the clipboard if the field is empty, then start straight away.
+    NSString *t = [self.field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!t.length) { [self pasteTapped]; t = [self.field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
+    if (t.length) [self start]; // one tap: paste from the clipboard and start right away
 }
 - (void)start {
     [self.field resignFirstResponder];
@@ -2434,6 +2445,37 @@ static void ForceOrientation(UIViewController *vc, UIInterfaceOrientationMask ma
         [UIViewController attemptRotationToDeviceOrientation];
     }
 }
+// Files of a folder in the same order as the Files tab (sort mode, folders first), names only.
+// Sort mode of one folder: its own choice (sortmap, keyed by path inside Flow) or the default from Settings.
+static NSInteger FolderSort(NSString *dir) {
+    NSNumber *n = [UD() dictionaryForKey:@"sortmap"][RelPath(dir)];
+    return n ? n.integerValue : [UD() integerForKey:@"sortby"];
+}
+static void SetFolderSort(NSString *dir, NSInteger v) {
+    NSMutableDictionary *m = [([UD() dictionaryForKey:@"sortmap"] ?: @{}) mutableCopy]; m[RelPath(dir)] = @(v); [UD() setObject:m forKey:@"sortmap"];
+}
+static NSArray<NSString *> *SortFor(NSString *dir) {
+    NSInteger sort = FolderSort(dir); BOOL foldersFirst = [UD() objectForKey:@"foldersfirst"] == nil || [UD() boolForKey:@"foldersfirst"];
+    NSFileManager *fm = NSFileManager.defaultManager; NSMutableArray *all = [NSMutableArray array]; NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    for (NSString *n in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+        if (IsInternalName(n)) continue;
+        NSString *p = [dir stringByAppendingPathComponent:n]; int k = KindOf(p);
+        NSMutableDictionary *d = [NSMutableDictionary dictionaryWithObjectsAndKeys:@(k == 0), @"folder", @(IsPinned(p)), @"pin", nil];
+        if (sort == 1 || sort == 3) { NSDictionary *at = [fm attributesOfItemAtPath:p error:nil]; d[@"date"] = at.fileCreationDate ?: at.fileModificationDate ?: NSDate.distantPast; }
+        if (sort == 2 || sort == 5) d[@"size"] = @(SizeOf(p));
+        info[n] = d; [all addObject:n];
+    }
+    [all sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        NSDictionary *ia = info[a], *ib = info[b];
+        BOOL pa = [ia[@"pin"] boolValue], pb = [ib[@"pin"] boolValue]; if (pa != pb) return pa ? NSOrderedAscending : NSOrderedDescending;
+        if (foldersFirst) { BOOL ka = [ia[@"folder"] boolValue], kb = [ib[@"folder"] boolValue]; if (ka != kb) return ka ? NSOrderedAscending : NSOrderedDescending; }
+        if (sort == 1 || sort == 3) { NSComparisonResult r = [ia[@"date"] compare:ib[@"date"]]; if (r != NSOrderedSame) return sort == 1 ? -r : r; }
+        if (sort == 2 || sort == 5) { int64_t sa = [ia[@"size"] longLongValue], sb = [ib[@"size"] longLongValue]; if (sa != sb) return (sa > sb) == (sort == 2) ? NSOrderedAscending : NSOrderedDescending; }
+        if (sort == 4) return [b localizedStandardCompare:a];
+        return [a localizedStandardCompare:b];
+    }];
+    return all;
+}
 @interface PlayerVC : UIViewController <UIGestureRecognizerDelegate>
 @property(nonatomic, copy) NSString *path;
 @property(nonatomic, strong) AVPlayer *player;
@@ -2446,6 +2488,7 @@ static void ForceOrientation(UIViewController *vc, UIInterfaceOrientationMask ma
 @property(nonatomic) BOOL landscape, minimized, started;
 @property(nonatomic, strong) NSMutableArray *remoteTokens;
 @property(nonatomic, strong) UIImageView *art;
+@property(nonatomic, strong) UILabel *nmL, *ttL;
 @property(nonatomic, strong) id timeObs;
 @property(nonatomic, strong) NSTimer *hideTimer;
 @property(nonatomic) BOOL scrubbing, audio, loop, failedShown, closing;
@@ -2486,7 +2529,7 @@ static void MiniRefresh(void);
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom]; b.translatesAutoresizingMaskIntoConstraints = NO;
     SetBtnContent(b, Sym(sym, sz, UIFontWeightSemibold), nil, UIColor.whiteColor, 16, sz + 2);
     [b addTarget:self action:s forControlEvents:UIControlEventTouchUpInside];
-    [b.widthAnchor constraintEqualToConstant:48].active = YES; [b.heightAnchor constraintEqualToConstant:48].active = YES;
+    [b.widthAnchor constraintEqualToConstant:40].active = YES; [b.heightAnchor constraintEqualToConstant:36].active = YES;
     return b;
 }
 - (void)viewDidLoad {
@@ -2504,34 +2547,26 @@ static void MiniRefresh(void);
         UIImageView *ic = [[UIImageView alloc] initWithImage:[Sym(@"music.note", 90, UIFontWeightLight) imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]]; ic.tintColor = Theme.accent; ic.contentMode = UIViewContentModeScaleAspectFit; ic.translatesAutoresizingMaskIntoConstraints = NO;
         [card.content addSubview:ic];
         self.art = [UIImageView new]; self.art.translatesAutoresizingMaskIntoConstraints = NO; self.art.contentMode = UIViewContentModeScaleAspectFill; self.art.clipsToBounds = YES; [card.content addSubview:self.art];
-        UILabel *nm = Label(CleanTitle(self.path.lastPathComponent.stringByDeletingPathExtension), 20, UIFontWeightHeavy, white); nm.textAlignment = NSTextAlignmentCenter; nm.numberOfLines = 2; [self.view addSubview:nm];
+        UILabel *nm = Label(CleanTitle(self.path.lastPathComponent.stringByDeletingPathExtension), 20, UIFontWeightHeavy, white); nm.textAlignment = NSTextAlignmentCenter; nm.numberOfLines = 2; [self.view addSubview:nm]; self.nmL = nm;
         [NSLayoutConstraint activateConstraints:@[
             [card.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor], [card.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-90],
             [card.widthAnchor constraintEqualToConstant:250], [card.heightAnchor constraintEqualToConstant:250],
             [ic.centerXAnchor constraintEqualToAnchor:card.content.centerXAnchor], [ic.centerYAnchor constraintEqualToAnchor:card.content.centerYAnchor], [ic.widthAnchor constraintEqualToConstant:110], [ic.heightAnchor constraintEqualToConstant:110],
             [self.art.leadingAnchor constraintEqualToAnchor:card.content.leadingAnchor], [self.art.trailingAnchor constraintEqualToAnchor:card.content.trailingAnchor], [self.art.topAnchor constraintEqualToAnchor:card.content.topAnchor], [self.art.bottomAnchor constraintEqualToAnchor:card.content.bottomAnchor],
             [nm.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:26], [nm.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:30], [nm.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-30] ]];
-        AVAsset *as = self.player.currentItem.asset; __weak PlayerVC *ws = self;
-        [as loadValuesAsynchronouslyForKeys:@[ @"commonMetadata" ] completionHandler:^{
-            NSArray *items = [AVMetadataItem metadataItemsFromArray:as.commonMetadata filteredByIdentifier:AVMetadataCommonIdentifierArtwork];
-            AVMetadataItem *mi = items.firstObject;
-            if (!mi) { [as loadValuesAsynchronouslyForKeys:@[ @"metadata" ] completionHandler:nil]; mi = [AVMetadataItem metadataItemsFromArray:as.metadata filteredByIdentifier:AVMetadataIdentifieriTunesMetadataCoverArt].firstObject; }
-            NSData *d = mi.dataValue; UIImage *im = d ? [UIImage imageWithData:d] : nil;
-            if (!im) { NSString *sc = ThumbPath(ws.path); if ([NSFileManager.defaultManager fileExistsAtPath:sc]) im = [UIImage imageWithContentsOfFile:sc]; }
-            if (im) dispatch_async(dispatch_get_main_queue(), ^{ ws.art.image = im; [ws updateNowPlaying]; if (gActivePlayer == ws) MiniRefresh(); });
-        }];
+        [self loadArt];
     } else {
         self.pl = [AVPlayerLayer playerLayerWithPlayer:self.player]; self.pl.videoGravity = AVLayerVideoGravityResizeAspect; [self.view.layer addSublayer:self.pl];
     }
     self.ui = [UIView new]; self.ui.frame = self.view.bounds; self.ui.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; [self.view addSubview:self.ui];
     // top bar
-    self.top = [GlassView new]; self.top.translatesAutoresizingMaskIntoConstraints = NO; self.top.radius = 26; [self.ui addSubview:self.top];
-    UIButton *x = [self iconBtn:@"chevron.backward" size:19 sel:@selector(minimize)];
-    UIButton *x2 = [self iconBtn:@"xmark" size:17 sel:@selector(close)];
-    UILabel *tt = Label(CleanTitle(self.path.lastPathComponent), 15, UIFontWeightBold, white); tt.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    self.top = [GlassView new]; self.top.translatesAutoresizingMaskIntoConstraints = NO; self.top.radius = 20; [self.ui addSubview:self.top];
+    UIButton *x = [self iconBtn:@"chevron.backward" size:17 sel:@selector(minimize)];
+    UIButton *x2 = [self iconBtn:@"xmark" size:15 sel:@selector(close)];
+    UILabel *tt = Label(CleanTitle(self.path.lastPathComponent), 13, UIFontWeightBold, white); tt.lineBreakMode = NSLineBreakByTruncatingMiddle; self.ttL = tt;
     [self.top.content addSubview:x]; [self.top.content addSubview:x2]; [self.top.content addSubview:tt];
     // bottom panel
-    self.bot = [GlassView new]; self.bot.translatesAutoresizingMaskIntoConstraints = NO; self.bot.radius = 34; [self.ui addSubview:self.bot];
+    self.bot = [GlassView new]; self.bot.translatesAutoresizingMaskIntoConstraints = NO; self.bot.radius = 22; [self.ui addSubview:self.bot];
     self.slider = [UISlider new]; self.slider.translatesAutoresizingMaskIntoConstraints = NO; self.slider.minimumTrackTintColor = Theme.accent; self.slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:0.25];
     [self.slider addTarget:self action:@selector(scrubStart) forControlEvents:UIControlEventTouchDown];
     [self.slider addTarget:self action:@selector(scrubMove) forControlEvents:UIControlEventValueChanged];
@@ -2539,27 +2574,27 @@ static void MiniRefresh(void);
     self.tcur = Label(@"0:00", 12, UIFontWeightBold, [UIColor colorWithWhite:1 alpha:0.75]); self.tend = Label(@"0:00", 12, UIFontWeightBold, [UIColor colorWithWhite:1 alpha:0.75]);
     self.tcur.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightBold]; self.tend.font = self.tcur.font;
     self.spdBtn = [UIButton buttonWithType:UIButtonTypeCustom]; self.spdBtn.translatesAutoresizingMaskIntoConstraints = NO; [self.spdBtn addTarget:self action:@selector(cycleSpeed) forControlEvents:UIControlEventTouchUpInside];
-    [self.spdBtn.widthAnchor constraintEqualToConstant:52].active = YES; [self.spdBtn.heightAnchor constraintEqualToConstant:48].active = YES;
+    [self.spdBtn.widthAnchor constraintEqualToConstant:46].active = YES; [self.spdBtn.heightAnchor constraintEqualToConstant:36].active = YES;
     self.rotBtn = [self iconBtn:@"arrow.up.left.and.arrow.down.right" size:19 sel:@selector(toggleRotate)]; self.rotBtn.hidden = self.audio;
-    UIButton *bk = [self iconBtn:@"gobackward.10" size:26 sel:@selector(skipBack)];
-    UIButton *fw = [self iconBtn:@"goforward.10" size:26 sel:@selector(skipFwd)];
-    GradButton *pb = [GradButton buttonWithType:UIButtonTypeCustom]; pb.translatesAutoresizingMaskIntoConstraints = NO; pb.layer.cornerRadius = 33;
-    [pb.widthAnchor constraintEqualToConstant:66].active = YES; [pb.heightAnchor constraintEqualToConstant:66].active = YES; [pb addTarget:self action:@selector(togglePlay) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *bk = [self iconBtn:@"gobackward.10" size:22 sel:@selector(skipBack)];
+    UIButton *fw = [self iconBtn:@"goforward.10" size:22 sel:@selector(skipFwd)];
+    GradButton *pb = [GradButton buttonWithType:UIButtonTypeCustom]; pb.translatesAutoresizingMaskIntoConstraints = NO; pb.layer.cornerRadius = 21;
+    [pb.widthAnchor constraintEqualToConstant:42].active = YES; [pb.heightAnchor constraintEqualToConstant:42].active = YES; [pb addTarget:self action:@selector(togglePlay) forControlEvents:UIControlEventTouchUpInside];
     self.playBtn = pb;
     self.loopBtn = [UIButton buttonWithType:UIButtonTypeCustom]; self.loopBtn.translatesAutoresizingMaskIntoConstraints = NO; [self.loopBtn addTarget:self action:@selector(toggleLoop) forControlEvents:UIControlEventTouchUpInside];
-    [self.loopBtn.widthAnchor constraintEqualToConstant:44].active = YES; [self.loopBtn.heightAnchor constraintEqualToConstant:48].active = YES;
+    [self.loopBtn.widthAnchor constraintEqualToConstant:40].active = YES; [self.loopBtn.heightAnchor constraintEqualToConstant:36].active = YES;
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[ self.spdBtn, bk, pb, fw, self.loopBtn, self.rotBtn ]]; row.axis = UILayoutConstraintAxisHorizontal; row.alignment = UIStackViewAlignmentCenter; row.distribution = UIStackViewDistributionEqualSpacing; row.translatesAutoresizingMaskIntoConstraints = NO;
     for (UIView *v in @[ self.slider, self.tcur, self.tend, row ]) [self.bot.content addSubview:v];
     UILayoutGuide *g = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [self.top.topAnchor constraintEqualToAnchor:g.topAnchor constant:8], [self.top.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:14], [self.top.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-14], [self.top.heightAnchor constraintEqualToConstant:56],
+        [self.top.topAnchor constraintEqualToAnchor:g.topAnchor constant:8], [self.top.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:14], [self.top.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-14], [self.top.heightAnchor constraintEqualToConstant:36],
         [x.leadingAnchor constraintEqualToAnchor:self.top.content.leadingAnchor constant:4], [x.centerYAnchor constraintEqualToAnchor:self.top.content.centerYAnchor],
         [tt.leadingAnchor constraintEqualToAnchor:x.trailingAnchor constant:4], [tt.trailingAnchor constraintEqualToAnchor:x2.leadingAnchor constant:-4], [x2.trailingAnchor constraintEqualToAnchor:self.top.content.trailingAnchor constant:-4], [x2.centerYAnchor constraintEqualToAnchor:self.top.content.centerYAnchor], [tt.centerYAnchor constraintEqualToAnchor:self.top.content.centerYAnchor],
-        [self.bot.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:14], [self.bot.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-14], [self.bot.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12], [self.bot.heightAnchor constraintEqualToConstant:172],
-        [self.slider.topAnchor constraintEqualToAnchor:self.bot.content.topAnchor constant:18], [self.slider.leadingAnchor constraintEqualToAnchor:self.bot.content.leadingAnchor constant:22], [self.slider.trailingAnchor constraintEqualToAnchor:self.bot.content.trailingAnchor constant:-22],
+        [self.bot.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:14], [self.bot.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-14], [self.bot.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-8], [self.bot.heightAnchor constraintEqualToConstant:98],
+        [self.slider.topAnchor constraintEqualToAnchor:self.bot.content.topAnchor constant:4], [self.slider.leadingAnchor constraintEqualToAnchor:self.bot.content.leadingAnchor constant:22], [self.slider.trailingAnchor constraintEqualToAnchor:self.bot.content.trailingAnchor constant:-22],
         [self.tcur.topAnchor constraintEqualToAnchor:self.slider.bottomAnchor constant:2], [self.tcur.leadingAnchor constraintEqualToAnchor:self.slider.leadingAnchor],
         [self.tend.topAnchor constraintEqualToAnchor:self.slider.bottomAnchor constant:2], [self.tend.trailingAnchor constraintEqualToAnchor:self.slider.trailingAnchor],
-        [row.leadingAnchor constraintEqualToAnchor:self.bot.content.leadingAnchor constant:18], [row.trailingAnchor constraintEqualToAnchor:self.bot.content.trailingAnchor constant:-18], [row.bottomAnchor constraintEqualToAnchor:self.bot.content.bottomAnchor constant:-14] ]];
+        [row.leadingAnchor constraintEqualToAnchor:self.bot.content.leadingAnchor constant:18], [row.trailingAnchor constraintEqualToAnchor:self.bot.content.trailingAnchor constant:-18], [row.bottomAnchor constraintEqualToAnchor:self.bot.content.bottomAnchor constant:-4] ]];
     UITapGestureRecognizer *dbl = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTap:)]; dbl.numberOfTapsRequired = 2; dbl.delegate = self; [self.view addGestureRecognizer:dbl];
     UITapGestureRecognizer *one = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleUI)]; one.delegate = self; [one requireGestureRecognizerToFail:dbl]; [self.view addGestureRecognizer:one];
     [self refreshButtons];
@@ -2579,7 +2614,7 @@ static void MiniRefresh(void);
 }
 - (void)refreshButtons {
     BOOL playing = self.player.timeControlStatus != AVPlayerTimeControlStatusPaused;
-    SetBtnContent(self.playBtn, Sym(playing ? @"pause.fill" : @"play.fill", 28, UIFontWeightBold), nil, UIColor.whiteColor, 16, 30);
+    SetBtnContent(self.playBtn, Sym(playing ? @"pause.fill" : @"play.fill", 19, UIFontWeightBold), nil, UIColor.whiteColor, 16, 20);
     SetBtnContent(self.spdBtn, nil, [NSString stringWithFormat:@"%gx", self.speed], UIColor.whiteColor, 16, 0);
     SetBtnContent(self.loopBtn, Sym(@"repeat", 20, UIFontWeightBold), nil, self.loop ? Theme.accent : [UIColor colorWithWhite:1 alpha:0.6], 16, 22);
     [self updateNowPlaying]; if (gActivePlayer == self) MiniRefresh();
@@ -2680,9 +2715,48 @@ static void MiniRefresh(void);
     [self refreshButtons]; [self scheduleHide];
 }
 - (void)toggleLoop { self.loop = !self.loop; [self refreshButtons]; }
+- (void)loadArt {
+    if (!self.audio) return;
+    AVAsset *as = self.player.currentItem.asset; __weak PlayerVC *ws = self; NSString *forPath = self.path;
+    [as loadValuesAsynchronouslyForKeys:@[ @"commonMetadata" ] completionHandler:^{
+        NSArray *items = [AVMetadataItem metadataItemsFromArray:as.commonMetadata filteredByIdentifier:AVMetadataCommonIdentifierArtwork];
+        AVMetadataItem *mi = items.firstObject;
+        if (!mi) { [as loadValuesAsynchronouslyForKeys:@[ @"metadata" ] completionHandler:nil]; mi = [AVMetadataItem metadataItemsFromArray:as.metadata filteredByIdentifier:AVMetadataIdentifieriTunesMetadataCoverArt].firstObject; }
+        NSData *d = mi.dataValue; UIImage *im = d ? [UIImage imageWithData:d] : nil;
+        if (!im) { NSString *sc = ThumbPath(forPath); if ([NSFileManager.defaultManager fileExistsAtPath:sc]) im = [UIImage imageWithContentsOfFile:sc]; }
+        if (im) dispatch_async(dispatch_get_main_queue(), ^{ if (![ws.path isEqualToString:forPath]) return; ws.art.image = im; [ws updateNowPlaying]; if (gActivePlayer == ws) MiniRefresh(); });
+    }];
+}
+// The next file of the same kind in this folder, in the Files tab order. nil when this is the last one.
+- (NSString *)nextPath {
+    NSString *dir = self.path.stringByDeletingLastPathComponent; int kind = KindOf(self.path);
+    NSArray *names = SortFor(dir); NSUInteger i = [names indexOfObject:self.path.lastPathComponent];
+    if (i == NSNotFound) return nil;
+    for (NSUInteger j = i + 1; j < names.count; j++) {
+        NSString *p = [dir stringByAppendingPathComponent:names[j]];
+        if (KindOf(p) == kind) return p;
+    }
+    return nil;
+}
+- (void)advanceTo:(NSString *)p {
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:self.player.currentItem];
+    self.path = p;
+    AVPlayerItem *it = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:p]];
+    [self.player replaceCurrentItemWithPlayerItem:it];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(ended) name:AVPlayerItemDidPlayToEndTimeNotification object:it];
+    self.failedShown = NO;
+    self.ttL.text = CleanTitle(p.lastPathComponent);
+    self.nmL.text = CleanTitle(p.lastPathComponent.stringByDeletingPathExtension);
+    self.art.image = nil; [self loadArt];
+    [self.player playImmediatelyAtRate:self.speed];
+    [self refreshButtons]; [self updateNowPlaying];
+    if (gActivePlayer == self) MiniRefresh();
+}
 - (void)ended {
-    if (self.loop) { [self.player seekToTime:kCMTimeZero]; [self.player playImmediatelyAtRate:self.speed]; }
-    else { [self.player pause]; [self.player seekToTime:kCMTimeZero]; [self refreshButtons]; [self showUI:YES]; }
+    if (self.loop) { [self.player seekToTime:kCMTimeZero]; [self.player playImmediatelyAtRate:self.speed]; return; }
+    NSString *nx = [self nextPath];
+    if (nx) { [self advanceTo:nx]; return; }
+    [self.player pause]; [self.player seekToTime:kCMTimeZero]; [self refreshButtons]; [self showUI:YES];
 }
 - (void)showUI:(BOOL)on { [UIView animateWithDuration:0.25 animations:^{ self.ui.alpha = on ? 1 : 0; }]; self.ui.userInteractionEnabled = on; if (on) [self scheduleHide]; }
 - (void)toggleUI { [self showUI:self.ui.alpha < 0.5]; }
@@ -3020,7 +3094,7 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     });
 }
 - (UIMenu *)sortMenu {
-    NSInteger cur = [UD() integerForKey:@"sortby"];
+    NSInteger cur = FolderSort(self.dir);
     NSArray *groups = @[
         @[ L(@"Date added", @"تاريخ الإضافة"), @[ @[ L(@"Oldest first (newest at the end)", @"الأقدم الأول (الأحدث في الآخر)"), @3 ], @[ L(@"Newest first", @"الأحدث الأول"), @1 ] ] ],
         @[ L(@"Name", @"الاسم"), @[ @[ L(@"A to Z", @"من أ إلى ي"), @0 ], @[ L(@"Z to A", @"من ي إلى أ"), @4 ] ] ],
@@ -3030,7 +3104,7 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
         NSMutableArray *acts = [NSMutableArray array];
         for (NSArray *o in g[1]) {
             NSInteger v = [o[1] integerValue];
-            UIAction *a = [UIAction actionWithTitle:o[0] image:nil identifier:nil handler:^(UIAction *x) { [UD() setInteger:v forKey:@"sortby"]; [self updateBar]; [self reload]; }];
+            UIAction *a = [UIAction actionWithTitle:o[0] image:nil identifier:nil handler:^(UIAction *x) { SetFolderSort(self.dir, v); [self updateBar]; [self reload]; }];
             a.state = v == cur ? UIMenuElementStateOn : UIMenuElementStateOff; [acts addObject:a];
         }
         [secs addObject:[UIMenu menuWithTitle:g[0] image:nil identifier:nil options:UIMenuOptionsDisplayInline children:acts]];
@@ -3069,7 +3143,7 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     if (self.loading) { self.reloadAgain = YES; return; }
     self.loading = YES;
     NSString *dir = self.dir, *q = self.search.text ?: @""; NSInteger f = self.seg.selectedSegmentIndex;
-    NSInteger sort = [UD() integerForKey:@"sortby"]; BOOL foldersFirst = [UD() objectForKey:@"foldersfirst"] == nil || [UD() boolForKey:@"foldersfirst"];
+    NSInteger sort = FolderSort(self.dir); BOOL foldersFirst = [UD() objectForKey:@"foldersfirst"] == nil || [UD() boolForKey:@"foldersfirst"];
     BOOL sel = self.selecting; NSUInteger selN = self.sel.count; BOOL ar = IsAr();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSFileManager *fm = NSFileManager.defaultManager;
@@ -3462,12 +3536,132 @@ static UIView *BrandHeader(void) {
     [v addSubview:lg]; [v addSubview:n]; [v addSubview:p]; [v addSubview:s];
     [NSLayoutConstraint activateConstraints:@[ [lg.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:4], [lg.topAnchor constraintEqualToAnchor:v.topAnchor], [lg.bottomAnchor constraintEqualToAnchor:v.bottomAnchor], [lg.widthAnchor constraintEqualToConstant:72], [lg.heightAnchor constraintEqualToConstant:72],
         [n.leadingAnchor constraintEqualToAnchor:lg.trailingAnchor constant:14], [n.topAnchor constraintEqualToAnchor:v.topAnchor constant:8],
-        [p.leadingAnchor constraintEqualToAnchor:n.trailingAnchor constant:8], [p.centerYAnchor constraintEqualToAnchor:n.centerYAnchor], [p.widthAnchor constraintEqualToConstant:46], [p.heightAnchor constraintEqualToConstant:20],
+        [p.leadingAnchor constraintEqualToAnchor:n.trailingAnchor constant:8], [p.centerYAnchor constraintEqualToAnchor:n.centerYAnchor], [p.widthAnchor constraintEqualToConstant:MAX(46, ceil([p sizeThatFits:CGSizeMake(200, 20)].width) + 18)], [p.heightAnchor constraintEqualToConstant:20],
         [s.leadingAnchor constraintEqualToAnchor:n.leadingAnchor], [s.topAnchor constraintEqualToAnchor:n.bottomAnchor constant:4] ]];
     return v;
 }
 static NSString *TempSizeText(void) { return FmtSize(SizeOf(TempRoot()) + (int64_t)[NSURLCache sharedURLCache].currentDiskUsage); }
 static void OpenURLString(NSString *s) { NSURL *u = [NSURL URLWithString:s]; if (u) [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil]; }
+
+#pragma mark - App updates (GitHub releases) and support
+
+static NSString *const SupportInstaPayURL = @"https://ipn.eg/S/youssefelbaheriy/instapay/0sXT6v";
+static NSString *const SupportInstaPayAddr = @"youssefelbaheriy@instapay";
+static NSString *const SupportCashNumber = @"01551295248";
+
+static UIViewController *TopVC(void) {
+    UIWindow *w = nil;
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) if ([sc isKindOfClass:UIWindowScene.class]) for (UIWindow *x in ((UIWindowScene *)sc).windows) if (x.isKeyWindow) w = x;
+    if (!w) w = UIApplication.sharedApplication.delegate.window;
+    UIViewController *v = w.rootViewController;
+    while (v.presentedViewController) v = v.presentedViewController;
+    return v;
+}
+static BOOL VerNewer(NSString *a, NSString *b) {
+    NSCharacterSet *tr = [NSCharacterSet characterSetWithCharactersInString:@"vV "];
+    NSArray *x = [[a stringByTrimmingCharactersInSet:tr] componentsSeparatedByString:@"."], *y = [[b stringByTrimmingCharactersInSet:tr] componentsSeparatedByString:@"."];
+    for (NSUInteger i = 0; i < MAX(x.count, y.count); i++) {
+        NSInteger p = i < x.count ? [x[i] integerValue] : 0, q = i < y.count ? [y[i] integerValue] : 0;
+        if (p != q) return p > q;
+    }
+    return NO;
+}
+// done(version, url, error) on the main queue. version is nil when there is nothing newer. error is set when GitHub can't be reached or no iPhone release exists.
+static void CheckAppUpdate(void (^done)(NSString *ver, NSString *url, NSString *err)) {
+    NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://api.github.com/repos/Jo0sef/Flow/releases?per_page=30"]];
+    [rq setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"]; rq.timeoutInterval = 15;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:rq completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSString *bestVer = nil, *bestURL = nil, *err = nil;
+        id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        if (![j isKindOfClass:NSArray.class]) err = L(@"Could not reach GitHub. Try again later.", @"معرفتش أوصل لـ GitHub. جرّب تاني بعدين.");
+        else {
+            for (NSDictionary *rel in j) {
+                if (![rel isKindOfClass:NSDictionary.class] || [rel[@"prerelease"] boolValue] || [rel[@"draft"] boolValue]) continue;
+                BOOL ipa = NO; for (NSDictionary *a in rel[@"assets"]) if ([[(NSString *)a[@"name"] lowercaseString] hasSuffix:@".ipa"]) ipa = YES;
+                NSString *tag = rel[@"tag_name"]; if (!ipa || !tag.length) continue;
+                if (!bestVer || VerNewer(tag, bestVer)) { bestVer = tag; bestURL = rel[@"html_url"]; }
+            }
+            if (!bestVer) err = L(@"No iPhone release found.", @"مفيش إصدار للآيفون لقيته.");
+        }
+        NSString *cur = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0";
+        NSString *ver = (bestVer && VerNewer(bestVer, cur)) ? [bestVer stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"vV "]] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ done(ver, ver ? (bestURL ?: @"https://github.com/Jo0sef/Flow/releases") : nil, err); });
+    }] resume];
+}
+static void ShowUpdateAlert(UIViewController *host, NSString *ver, NSString *url) {
+    NSString *cur = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0";
+    NSString *fmt = L(@"Version %@ is available (you have %@). iOS cannot install it by itself: open the release page, download the .ipa and install it the same way you installed Flow.", @"الإصدار %@ متاح (إنت على %@). iOS مش بيسمح بالتثبيت التلقائي: افتح صفحة الإصدار، نزّل ملف الـ ipa وثبّته بنفس الطريقة اللي ثبّت بيها فلو.");
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:L(@"Update available", @"فيه تحديث جديد") message:[NSString stringWithFormat:fmt, ver, cur] preferredStyle:UIAlertControllerStyleAlert];
+    [al addAction:[UIAlertAction actionWithTitle:L(@"Open release page", @"افتح صفحة الإصدار") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { OpenURLString(url); }]];
+    [al addAction:[UIAlertAction actionWithTitle:L(@"Later", @"بعدين") style:UIAlertActionStyleCancel handler:nil]];
+    [host presentViewController:al animated:YES completion:nil];
+}
+static NSString *CachedNewVersion(void) {
+    NSString *v = [UD() stringForKey:@"appupdver"], *cur = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0";
+    return (v.length && VerNewer(v, cur)) ? v : nil;
+}
+static void RecordUpdateResult(NSString *ver) { [UD() setDouble:NSDate.date.timeIntervalSince1970 forKey:@"appupdchk"]; [UD() setObject:(ver ?: @"") forKey:@"appupdver"]; }
+
+// Quiet check on app open (at most every 12 hours). Tells the user once per new version.
+static void AutoCheckAppUpdate(void) {
+    if ([UD() objectForKey:@"autoappupd"] && ![UD() boolForKey:@"autoappupd"]) return;
+    if (NSDate.date.timeIntervalSince1970 - [UD() doubleForKey:@"appupdchk"] < 12 * 3600) return;
+    CheckAppUpdate(^(NSString *ver, NSString *url, NSString *err) {
+        if (err) return;
+        RecordUpdateResult(ver);
+        if (ver && ![[UD() stringForKey:@"appupdshown"] isEqualToString:ver]) { [UD() setObject:ver forKey:@"appupdshown"]; ShowUpdateAlert(TopVC(), ver, url); }
+    });
+}
+
+static void CopyWithToast(NSString *v, UIViewController *vc) { UIPasteboard.generalPasteboard.string = v; Alert(vc, L(@"Copied", @"اتنسخ"), v); }
+
+// A friendly support note, at most once a day.
+static void MaybeSupportPrompt(void) {
+    NSDateFormatter *f = [NSDateFormatter new]; f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]; f.dateFormat = @"yyyyMMdd";
+    NSString *today = [f stringFromDate:NSDate.date];
+    if ([[UD() stringForKey:@"supportDay"] isEqualToString:today]) return;
+    if (![UD() stringForKey:@"supportDay"]) { [UD() setObject:today forKey:@"supportDay"]; return; } // first launch: stay quiet
+    UIViewController *host = TopVC(); if (!host || host.presentedViewController || [host isKindOfClass:UIAlertController.class]) return;
+    [UD() setObject:today forKey:@"supportDay"];
+    BOOL ar = IsAr();
+    NSString *msg = ar ? @"\u200FFlow مجاني، وتعبت فيه عشان يفيدك ❤\n\u200Fلو عجبك وحابب تدعمني، تقدر تدعمني على إنستا باي أو اتصالات كاش.\n\u200Fشكرا لاستخدامك Flow."
+                       : @"Flow is free, and I put a lot of work into it so it is useful to you ❤\nIf you like it and want to support me, you can on InstaPay or Etisalat Cash.\nThanks for using Flow.";
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:ar ? @"\u200Fادعم Flow" : @"Support Flow" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new]; ps.alignment = NSTextAlignmentCenter; ps.baseWritingDirection = ar ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight;
+    NSAttributedString *am = [[NSAttributedString alloc] initWithString:msg attributes:@{ NSParagraphStyleAttributeName: ps, NSFontAttributeName: [UIFont systemFontOfSize:13] }];
+    @try { [al setValue:am forKey:@"attributedMessage"]; } @catch (NSException *e) { al.message = msg; }
+    __weak UIViewController *wh = host;
+    [al addAction:[UIAlertAction actionWithTitle:L(@"Open link", @"افتح اللينك") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { OpenURLString(SupportInstaPayURL); }]];
+    [al addAction:[UIAlertAction actionWithTitle:L(@"InstaPay address", @"عنوان إنستا باي") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { UIPasteboard.generalPasteboard.string = SupportInstaPayAddr; }]];
+    [al addAction:[UIAlertAction actionWithTitle:L(@"Copy Cash number", @"انسخ رقم كاش") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { UIPasteboard.generalPasteboard.string = SupportCashNumber; }]];
+    [al addAction:[UIAlertAction actionWithTitle:L(@"Later", @"بعدين") style:UIAlertActionStyleCancel handler:nil]];
+    (void)wh;
+    [host presentViewController:al animated:YES completion:nil];
+}
+
+// Keeps the app alive in the background while downloads run: a silent looping sound (the app already declares the audio background mode).
+static AVAudioPlayer *gKeep;
+static void KeepAlive(BOOL on) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!on) { if (gKeep.isPlaying) [gKeep stop]; return; }
+        if (gKeep.isPlaying) return;
+        if (!gKeep) {
+            const int rate = 8000, n = rate; // one second of silence, 8-bit mono
+            NSMutableData *w = [NSMutableData data];
+            uint32_t v32; uint16_t v16;
+            [w appendBytes:"RIFF" length:4]; v32 = 36 + n; [w appendBytes:&v32 length:4]; [w appendBytes:"WAVEfmt " length:8];
+            v32 = 16; [w appendBytes:&v32 length:4]; v16 = 1; [w appendBytes:&v16 length:2]; [w appendBytes:&v16 length:2];
+            v32 = rate; [w appendBytes:&v32 length:4]; [w appendBytes:&v32 length:4]; v16 = 1; [w appendBytes:&v16 length:2]; v16 = 8; [w appendBytes:&v16 length:2];
+            [w appendBytes:"data" length:4]; v32 = n; [w appendBytes:&v32 length:4];
+            NSUInteger at = w.length; [w increaseLengthBy:n]; memset((uint8_t *)w.mutableBytes + at, 0x80, n);
+            [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:nil];
+            [[AVAudioSession sharedInstance] setActive:YES error:nil];
+            gKeep = [[AVAudioPlayer alloc] initWithData:w error:nil];
+            gKeep.numberOfLoops = -1; gKeep.volume = 0;
+        }
+        [gKeep play];
+    });
+}
 
 static void OpenSettingsPage(UIViewController *root, NSString *key);
 
@@ -3540,6 +3734,15 @@ static NSArray *SettingsPageByKey(NSString *key, PageVC *p) {
         return @[ @{ @"free": BrandHeader() },
                   Sec(nil, @[ Row(@"number", [UIColor systemBlueColor], T(@"Version"), AppVersion(), @"plain", nil),
                               Row(@"puzzlepiece.extension.fill", [UIColor systemGreenColor], L(@"Extractor engine", @"محرك الاستخراج"), [NSString stringWithFormat:@"v%d", [Engine shared].version], @"plain", nil),
+                              Row(@"arrow.down.app.fill", [UIColor systemBlueColor], L(@"Check for app update", @"دوّر على تحديث للتطبيق"), CachedNewVersion() ? [NSString stringWithFormat:L(@"v%@ available", @"v%@ متاح"), CachedNewVersion()] : nil, @"action", ^{
+                                  Busy *b = [Busy show:wp text:L(@"Checking for updates", @"بدوّر على تحديث")];
+                                  CheckAppUpdate(^(NSString *ver, NSString *url, NSString *err) {
+                                      [b hide];
+                                      if (!err) RecordUpdateResult(ver);
+                                      if (ver) { [UD() setObject:ver forKey:@"appupdshown"]; ShowUpdateAlert(wp, ver, url); }
+                                      else Alert(wp, err ?: L(@"You have the latest version.", @"إنت على آخر إصدار."), nil);
+                                      [wp rebuild]; }); }),
+                              SwitchRow(@"bell.badge.fill", [UIColor systemOrangeColor], L(@"Notify me of new versions", @"نبّهني بالإصدارات الجديدة"), @"autoappupd", YES, nil),
                               Row(@"chevron.left.forwardslash.chevron.right", [UIColor systemGrayColor], L(@"Source code", @"الكود المصدري"), @"GitHub", @"nav", ^{ OpenURLString(@"https://github.com/Jo0sef"); }) ]),
                   TextCard(L(@"Flow downloads files and public videos with several fast connections at once, keeps them in My Files, and has a few tools (convert, ringtone, background removal). It is free, has no ads, and is made for personal use.", @"فلو بيحمل الملفات والفيديوهات العامة بعدة اتصالات سريعة مع بعض، وبيحفظها في ملفاتي، وفيه أدوات (تحويل، نغمة رنين، وإزالة خلفية). مجاني، من غير إعلانات، ومعمول للاستخدام الشخصي.")) ];
     }
@@ -3548,7 +3751,7 @@ static NSArray *SettingsPageByKey(NSString *key, PageVC *p) {
                          @[ L(@"Why is YouTube limited to 1080p?", @"ليه يوتيوب لحد 1080p بس؟"), L(@"Higher qualities use VP9/AV1, which the iPhone cannot play or merge. Flow offers the H.264 qualities.", @"الجودات الأعلى بتستخدم VP9/AV1 واللي الآيفون مبيشغلهاش ولا بيدمجها. فلو بيعرض جودات H.264.") ],
                          @[ L(@"A link stopped working", @"رابط وقف يشتغل"), L(@"Open Settings > Downloads > Update extractors. Sites change often.", @"افتح الإعدادات > التنزيلات > تحديث أدوات الاستخراج. المواقع بتتغير كتير.") ],
                          @[ L(@"Where are my files?", @"فين ملفاتي؟"), L(@"In My Files, and also in the Files app under On My iPhone > Flow.", @"في ملفاتي، وكمان في تطبيق الملفات تحت On My iPhone > Flow.") ],
-                         @[ L(@"Can downloads continue in the background?", @"التنزيل بيكمل في الخلفية؟"), L(@"iOS allows only about 30 seconds after you leave the app. Keep Flow open for large files.", @"iOS بيسمح بحوالي 30 ثانية بس بعد ما تخرج. سيب فلو مفتوح للملفات الكبيرة.") ],
+                         @[ L(@"Can downloads continue in the background?", @"التنزيل بيكمل في الخلفية؟"), L(@"Flow asks iOS to keep running while downloads are active, so most downloads continue after you leave the app or lock the phone. iOS can still stop an app in the background (low battery, low memory, or if you force-close Flow). If that happens, open Flow again and retry.", @"فلو بيطلب من iOS يفضل شغال طول ما فيه تنزيل، فأغلب التنزيلات بتكمل بعد ما تخرج أو تقفل الموبايل. بس iOS ممكن يوقف التطبيق في الخلفية (بطارية ضعيفة، رامات، أو لو قفلت فلو بالقوة). لو حصل كده افتح فلو وجرّب تاني.") ],
                          @[ L(@"How do I use a ringtone?", @"أستخدم النغمة إزاي؟"), L(@"Make it in Tools > Ringtone, share the .m4r file, then add it to your iPhone with 3uTools or iTunes.", @"اعملها من أدوات > نغمة رنين، شارك ملف .m4r وضيفه للموبايل من 3uTools أو iTunes.") ] ];
         NSMutableArray *secs = [NSMutableArray array];
         for (NSArray *x in qa) {
@@ -3570,7 +3773,19 @@ static NSArray *SettingsPageByKey(NSString *key, PageVC *p) {
                 if ([target hasPrefix:@"copy:"]) { NSString *v = [target substringFromIndex:5]; UIPasteboard.generalPasteboard.string = v; Alert(wp, @"Copied", [NSString stringWithFormat:@"%@%@", L(@"WhatsApp username: ", @"يوزر الواتساب: "), v]); }
                 else OpenURLString(target); })];
         }
-        return @[ @{ @"free": g }, Sec(nil, rows) ];
+        NSMutableArray *sup = [NSMutableArray arrayWithObjects:
+            Row(@"heart.fill", [UIColor systemRedColor], L(@"Support me", @"\u200Fادعمني"), @"InstaPay", @"nav", ^{ OpenURLString(SupportInstaPayURL); }),
+            Row(@"doc.on.doc.fill", [UIColor systemPurpleColor], L(@"InstaPay address", @"عنوان إنستا باي"), L(@"Copy", @"نسخ"), @"nav", ^{ CopyWithToast(SupportInstaPayAddr, wp); }),
+            Row(@"doc.on.doc.fill", [UIColor systemGreenColor], L(@"Etisalat Cash", @"اتصالات كاش"), L(@"Copy number", @"نسخ الرقم"), @"nav", ^{ CopyWithToast(SupportCashNumber, wp); }), nil];
+        NSMutableArray *out = [NSMutableArray arrayWithObjects:@{ @"free": g }, Sec(nil, rows), SecF(L(@"Support Flow", @"ادعم Flow"), sup, L(@"Flow is free. Support is optional and always welcome.", @"فلو مجاني. الدعم اختياري وأي دعم بيفرحني.")), nil];
+        NSString *qr = [NSBundle.mainBundle pathForResource:@"instapay_qr" ofType:@"jpg"];
+        UIImage *qi = qr ? [UIImage imageWithContentsOfFile:qr] : nil;
+        if (qi) {
+            UIImageView *iv = [[UIImageView alloc] initWithImage:qi]; iv.contentMode = UIViewContentModeScaleAspectFit; iv.translatesAutoresizingMaskIntoConstraints = NO; iv.layer.cornerRadius = 16; iv.clipsToBounds = YES;
+            [iv.heightAnchor constraintEqualToConstant:260].active = YES; iv.isAccessibilityElement = YES; iv.accessibilityLabel = L(@"InstaPay QR code", @"كود إنستا باي");
+            [out addObject:@{ @"free": iv }];
+        }
+        return out;
     }
     if ([key isEqualToString:@"appearance"]) return AppearancePage(p);
     if ([key isEqualToString:@"language"]) {
@@ -3650,7 +3865,6 @@ static UIViewController *MakeSettingsRoot(void) {
                               Row(@"safari.fill", [UIColor systemBlueColor], T(@"Browser"), nil, @"nav", ^{ go(@"browser"); }) ]),
                   Sec(nil, @[ Row(@"arrow.down.circle.fill", [UIColor systemGreenColor], T(@"Downloads"), nil, @"nav", ^{ go(@"downloads"); }),
                               Row(@"folder.fill", [UIColor systemYellowColor], L(@"File settings", @"إعدادات الملفات"), nil, @"nav", ^{ go(@"filesettings"); }),
-                              Row(@"icloud.fill", [UIColor systemCyanColor], L(@"Cloud storage", @"التخزين السحابي"), nil, @"nav", ^{ go(@"cloud"); }),
                               Row(@"lock.fill", [UIColor systemGreenColor], L(@"Protection", @"الحماية"), [UD() boolForKey:@"applock"] ? L(@"On", @"شغال") : L(@"Off", @"مقفول"), @"nav", ^{ go(@"protection"); }),
                               Row(@"play.rectangle.fill", [UIColor systemPurpleColor], L(@"Player settings", @"إعدادات المشغّل"), nil, @"nav", ^{ go(@"player"); }) ]),
                   Sec(nil, @[ Row(@"doc.text.fill", [UIColor systemGrayColor], T(@"Legal"), nil, @"nav", ^{ go(@"legal"); }),
@@ -3847,7 +4061,12 @@ static void MiniShow(PlayerVC *p) {
 - (void)applicationWillResignActive:(UIApplication *)a { if ([UD() boolForKey:@"applock"] && ([UD() objectForKey:@"lockleave"] == nil || [UD() boolForKey:@"lockleave"]) && !gLockAuthBusy) [self showCover]; }
 - (void)applicationDidEnterBackground:(UIApplication *)a { Crumb(@"done"); }
 - (void)applicationWillTerminate:(UIApplication *)a { Crumb(@"done"); }
-- (void)applicationDidBecomeActive:(UIApplication *)a { if (self.cover) [self unlock]; @try { [[Engine shared] autoUpdateIfDue:NO]; } @catch (NSException *e) { } }
+- (void)applicationDidBecomeActive:(UIApplication *)a {
+    if (self.cover) [self unlock];
+    @try { [[Engine shared] autoUpdateIfDue:NO]; } @catch (NSException *e) { }
+    @try { AutoCheckAppUpdate(); } @catch (NSException *e) { }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (!self.cover) { @try { MaybeSupportPrompt(); } @catch (NSException *e) { } } });
+}
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window { return gOrient; }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
     InstallCrashCatcher();

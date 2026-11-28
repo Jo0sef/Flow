@@ -1,4 +1,15 @@
-cd /tmp/flow
-cat p1.m p2.m p3a.m p3e.m p3x.m p4a.m p3t.m p4p.m p4b.m p5t.m p5a.m p5b.m > main.m
-SDK=/tmp/ios/sdks/iPhoneOS16.5.sdk
-/tmp/ios/LLVM-23.1.6-Linux-X64/bin/clang -target arm64-apple-ios15.0 -isysroot $SDK -fobjc-arc -O2 -Wno-deprecated-declarations -Wno-unguarded-availability-new -U__ARM_NEON -U__ARM_NEON__ -c main.m -o main.o 2>&1 | grep -E "error|warning: (incompatible|implicit|unused var)" | head -${1:-40}
+#!/bin/bash
+# Builds an UNSIGNED Flow-unsigned.ipa on Linux (or macOS) with clang+lld and an iPhoneOS SDK.
+# SDK: git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks && (cd sdks && git sparse-checkout set iPhoneOS16.5.sdk)
+# clang (>=15) + lld: micromamba create -p env -c conda-forge clang=17 lld llvmdev
+set -e
+SDK=${SDK:?set SDK to the iPhoneOS16.5.sdk path}; CC=${CC:-clang}
+$CC -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -O2 -Wno-deprecated-declarations -Wno-unguarded-availability-new -c main.m -o main.o
+$CC -target arm64-apple-ios15.0 -isysroot "$SDK" -fuse-ld=lld main.o -o Flow \
+  -framework UIKit -framework Foundation -framework CoreFoundation -framework QuartzCore -framework CoreGraphics -framework QuickLook \
+  -framework UniformTypeIdentifiers -framework WebKit -framework PhotosUI -framework Photos -framework AVFoundation -framework AVFAudio -framework AVKit \
+  -framework JavaScriptCore -framework LocalAuthentication -framework Network -framework Vision -framework CoreImage -framework CoreMedia \
+  -framework CoreVideo -framework ImageIO -framework AudioToolbox -framework MediaPlayer -lz -lsqlite3
+rm -rf Payload && mkdir -p Payload/Flow.app && cp Flow Info.plist Payload/Flow.app/ && cp assets/* Payload/Flow.app/
+zip -qr Flow-unsigned.ipa Payload && rm -rf Payload
+echo "built Flow-unsigned.ipa (unsigned, sideload tool signs it)"
