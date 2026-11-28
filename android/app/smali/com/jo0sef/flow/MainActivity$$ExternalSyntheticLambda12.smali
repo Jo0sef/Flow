@@ -1,0 +1,56 @@
+.class public final synthetic Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;
+.super Ljava/lang/Object;
+.source "D8$$SyntheticClass"
+
+# interfaces
+.implements Lcom/jo0sef/flow/Engine$Result;
+
+
+# instance fields
+.field public final synthetic f$0:Lcom/jo0sef/flow/MainActivity;
+
+.field public final synthetic f$1:Landroid/app/AlertDialog;
+
+.field public final synthetic f$2:Ljava/lang/String;
+
+.field public final synthetic f$3:Z
+
+
+# direct methods
+.method public synthetic constructor <init>(Lcom/jo0sef/flow/MainActivity;Landroid/app/AlertDialog;Ljava/lang/String;Z)V
+    .locals 0
+
+    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+
+    iput-object p1, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$0:Lcom/jo0sef/flow/MainActivity;
+
+    iput-object p2, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$1:Landroid/app/AlertDialog;
+
+    iput-object p3, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$2:Ljava/lang/String;
+
+    iput-boolean p4, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$3:Z
+
+    return-void
+.end method
+
+
+# virtual methods
+.method public final on(Lorg/json/JSONObject;Ljava/lang/String;)V
+    .locals 6
+
+    iget-object v0, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$0:Lcom/jo0sef/flow/MainActivity;
+
+    iget-object v1, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$1:Landroid/app/AlertDialog;
+
+    iget-object v2, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$2:Ljava/lang/String;
+
+    iget-boolean v3, p0, Lcom/jo0sef/flow/MainActivity$$ExternalSyntheticLambda12;->f$3:Z
+
+    move-object v4, p1
+
+    move-object v5, p2
+
+    invoke-virtual/range {v0 .. v5}, Lcom/jo0sef/flow/MainActivity;->lambda$startLinkEx$23$com-jo0sef-flow-MainActivity(Landroid/app/AlertDialog;Ljava/lang/String;ZLorg/json/JSONObject;Ljava/lang/String;)V
+
+    return-void
+.end method

@@ -63,7 +63,14 @@ A new file is installed only if it parses, defines `flowExtract`, has a higher `
 
 ## Build from source
 
-Source is in [`source/`](source): the iPhone app as of 1.0.38 (single `main.m`, `Info.plist`, `assets/`). Run `build.sh` with clang, lld and an iPhoneOS SDK (see the header of the script) to get an unsigned `.ipa`, then sign it with your Apple ID. The old 1.0.26 split source is kept in `source/legacy-1.0.26/`. The Android app is not in this repo.
+Source is in [`ios/`](ios): the iPhone app as of 1.0.38 (single `main.m`, `Info.plist`, `assets/`). Run `build.sh` with clang, lld and an iPhoneOS SDK (see the header of the script) to get an unsigned `.ipa`, then sign it with your Apple ID. The old 1.0.26 split source is kept in `ios/legacy-1.0.26/`. The Android project (version 1.5.23) is in [`android/`](android). It is an apktool project rebuilt from the published APK plus small Java classes, not the original source (see `android/README.md`). `android/reference/` has readable decompiled Java for reading only. The signing key is not in this repo.
+
+### Repo layout
+
+- `ios/`: iPhone source, build script, assets, and `legacy-1.0.26/` (old split source)
+- `android/`: Android project, build script, readable reference Java
+- `extractors.js`: site extractors the app downloads at runtime (keep at the repo root)
+- `screenshots/`: images for this README
 
 ## Disclaimer
 
