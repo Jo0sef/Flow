@@ -22,73 +22,21 @@ import android.content.res.ColorStateList;
 public class PlayerView extends FrameLayout {
     static final float[] SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
 
-    /* Sets the speed on the real MediaPlayer, reads it back, retries once, and tells the user if the device refuses. */
+    /* Speed goes to Player.setSpeed, which sets it on the player (an ExoPlayer behind ExoMP). */
     static void applySpeed(final float f) {
         Player.speed = f;
-        String err = tryApply(f);
-        if (err != null) {
-            /* retry once after a short delay (player may be mid-seek or buffering) */
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
-                public void run() {
-                    String e2 = tryApply(f);
-                    if (e2 != null) {
-                        try {
-                            android.widget.Toast.makeText(S.ctx, "Speed not applied: " + e2, android.widget.Toast.LENGTH_LONG).show();
-                        } catch (Throwable t) { }
-                    }
-                }
-            }, 400);
+        try {
+            Player.setSpeed(f);
+        } catch (Throwable t) {
         }
-        try { Player.changed(); } catch (Throwable t) { }
     }
 
-    static String tryApply(float f) {
-        try {
-            android.media.MediaPlayer m = Player.mp;
-            if (m == null || !Player.prepared) return null; /* applied when playback is prepared */
-            lastSpeedMs = System.currentTimeMillis();
-            boolean was = m.isPlaying();
-            android.media.PlaybackParams pp;
-            try { pp = m.getPlaybackParams(); } catch (Throwable t) { pp = new android.media.PlaybackParams(); }
-            if (pp == null) pp = new android.media.PlaybackParams();
-            pp.setSpeed(f);
-            m.setPlaybackParams(pp);
-            if (!was && m.isPlaying()) m.pause();
-            float got = m.getPlaybackParams().getSpeed();
-            if (Math.abs(got - f) > 0.01f) return "player reports " + got + "x";
-            return null;
-        } catch (Throwable t) {
-            return t.getClass().getSimpleName() + " " + t.getMessage();
-        }
+    /* Kept for the MediaPlayer error hook in Player.smali; no special handling any more. */
+    static boolean onPlayerError(final int what, final int extra) {
+        return false;
     }
 
     static float curSpeed = -1f;
-
-    static long lastSpeedMs = 0L;
-
-    /* Called from MediaPlayer onError. An error right after a speed change is swallowed (keeps the player state) and reported. */
-    static boolean onPlayerError(final int what, final int extra) {
-        if (System.currentTimeMillis() - lastSpeedMs > 3000L) return false;
-        try {
-            new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
-                public void run() {
-                    try {
-                        android.widget.Toast.makeText(S.ctx, "This device rejected the speed change (error " + what + "/" + extra + ")", android.widget.Toast.LENGTH_LONG).show();
-                    } catch (Throwable t) { }
-                }
-            });
-        } catch (Throwable t) { }
-        return true;
-    }
-
-    static void toastSpeed(float f) {
-        try {
-            String got = "no media";
-            android.media.MediaPlayer m = Player.mp;
-            if (m != null && Player.prepared) got = m.getPlaybackParams().getSpeed() + "x";
-            android.widget.Toast.makeText(S.ctx, "Speed " + speedLabel(f) + " (player: " + got + ")", android.widget.Toast.LENGTH_SHORT).show();
-        } catch (Throwable t) { }
-    }
 
     static String speedLabel(float sp) {
         String t = (sp == (float) Math.round(sp)) ? String.valueOf(Math.round(sp)) : String.valueOf(sp);

@@ -1,4 +1,6 @@
-build/
 .tools/
+build/
 *.jks
 *.keystore
+*.p12
+*.idsig

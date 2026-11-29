@@ -6,15 +6,15 @@
 # static fields
 .field static am:Landroid/media/AudioManager; = null
 
-.field static audio:Z = false
+.field static audio:Z
 
 .field static cover:Landroid/graphics/Bitmap; = null
 
-.field static error:Z = false
+.field static error:Z
 
 .field static final focus:Landroid/media/AudioManager$OnAudioFocusChangeListener;
 
-.field static generation:I = 0x0
+.field static generation:I
 
 .field static final listeners:Ljava/util/List;
     .annotation system Ldalvik/annotation/Signature;
@@ -26,7 +26,7 @@
     .end annotation
 .end field
 
-.field static loop:Z = false
+.field static loop:Z
 
 .field static final main:Landroid/os/Handler;
 
@@ -34,17 +34,17 @@
 
 .field static onSize:Ljava/lang/Runnable; = null
 
-.field static path:Ljava/lang/String; = ""
+.field static path:Ljava/lang/String;
 
-.field static prepared:Z = false
+.field static prepared:Z
 
-.field static speed:F = 1.0f
+.field static speed:F
 
 .field static surface:Landroid/view/Surface; = null
 
-.field static switching:Z = false
+.field static switching:Z
 
-.field static title:Ljava/lang/String; = ""
+.field static title:Ljava/lang/String;
 
 .field static vh:I
 
@@ -87,6 +87,16 @@
 
     .line 19
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+
+    const-string v0, ""
+
+    sput-object v0, Lcom/jo0sef/flow/Player;->path:Ljava/lang/String;
+
+    sput-object v0, Lcom/jo0sef/flow/Player;->title:Ljava/lang/String;
+
+    const/high16 v0, 0x3f800000    # 1.0f
+
+    sput v0, Lcom/jo0sef/flow/Player;->speed:F
 
     return-void
 .end method
@@ -1150,9 +1160,9 @@
 
     .line 36
     :catch_0
-    new-instance p1, Landroid/media/MediaPlayer;
+    new-instance p1, Lcom/jo0sef/flow/ExoMP;
 
-    invoke-direct {p1}, Landroid/media/MediaPlayer;-><init>()V
+    invoke-direct {p1}, Lcom/jo0sef/flow/ExoMP;-><init>()V
 
     sput-object p1, Lcom/jo0sef/flow/Player;->mp:Landroid/media/MediaPlayer;
 

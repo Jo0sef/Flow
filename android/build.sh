@@ -28,11 +28,15 @@ sh "$T/dex-tools-v2.4/d2j-dex2jar.sh" -f -o "$B/base.jar" "$B/base.apk" >/dev/nu
 
 # 3. Compile the Java sources in java/ (UTF-8 is required: Arabic strings) and dex them.
 rm -rf "$B/classes" "$B/dex" && mkdir -p "$B/classes" "$B/dex"
-java -jar "$T/ecj.jar" -encoding UTF-8 -1.8 -nowarn -cp "$B/base.jar:$AJ" -d "$B/classes" java
-"$BT/d8" --min-api 24 --lib "$AJ" --classpath "$B/base.jar" --output "$B/dex" $(find "$B/classes" -name '*.class')
+# Media3 ExoPlayer and its dependencies (jars in .tools/libs, see libs.txt: "name url [aar]").
+mkdir -p "$T/libs"
+while read -r n u k; do [ -z "$n" ] && continue; [ -e "$T/libs/$n.jar" ] || { echo "download $n"; if [ "$k" = aar ]; then curl -fsSL -o "$T/libs/$n.aar" "$u" && unzip -p "$T/libs/$n.aar" classes.jar > "$T/libs/$n.jar"; else curl -fsSL -o "$T/libs/$n.jar" "$u"; fi; }; done < libs.txt
+LIBS=$(ls "$T"/libs/*.jar | tr '\n' ':')
+java -jar "$T/ecj.jar" -encoding UTF-8 -1.8 -nowarn -cp "$B/base.jar:$AJ:$LIBS" -d "$B/classes" java
+"$BT/d8" --min-api 24 --lib "$AJ" --classpath "$B/base.jar" --output "$B/dex" $(find "$B/classes" -name '*.class') $(ls "$T"/libs/*.jar)
 
 # 4. Add as classes2.dex. resources.arsc must stay uncompressed.
-rm -rf "$B/z" && mkdir "$B/z" && (cd "$B/z" && unzip -q "$B/base.apk" && cp "$B/dex/classes.dex" classes2.dex \
+rm -rf "$B/z" && mkdir "$B/z" && (cd "$B/z" && unzip -q "$B/base.apk" && i=2; for d in $(ls "$B"/dex/classes*.dex | sort -V); do cp "$d" classes$i.dex; i=$((i+1)); done \
   && rm -f ../unaligned.apk && zip -q -X -r ../unaligned.apk . -x resources.arsc && zip -q -X -0 ../unaligned.apk resources.arsc)
 
 # 5. Align and sign.

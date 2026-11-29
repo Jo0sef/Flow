@@ -1,0 +1,17 @@
+media3-exoplayer https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/1.3.1/media3-exoplayer-1.3.1.aar aar
+media3-common https://dl.google.com/dl/android/maven2/androidx/media3/media3-common/1.3.1/media3-common-1.3.1.aar aar
+media3-extractor https://dl.google.com/dl/android/maven2/androidx/media3/media3-extractor/1.3.1/media3-extractor-1.3.1.aar aar
+media3-container https://dl.google.com/dl/android/maven2/androidx/media3/media3-container/1.3.1/media3-container-1.3.1.aar aar
+media3-datasource https://dl.google.com/dl/android/maven2/androidx/media3/media3-datasource/1.3.1/media3-datasource-1.3.1.aar aar
+media3-decoder https://dl.google.com/dl/android/maven2/androidx/media3/media3-decoder/1.3.1/media3-decoder-1.3.1.aar aar
+media3-database https://dl.google.com/dl/android/maven2/androidx/media3/media3-database/1.3.1/media3-database-1.3.1.aar aar
+core https://dl.google.com/dl/android/maven2/androidx/core/core/1.8.0/core-1.8.0.aar aar
+annotation-exp https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.3.1/annotation-experimental-1.3.1.aar aar
+exifinterface https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6.aar aar
+lifecycle-runtime https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime/2.3.1/lifecycle-runtime-2.3.1.aar aar
+versionedparcelable https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1.aar aar
+annotation https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.3.0/annotation-1.3.0.jar
+collection https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0.jar
+lifecycle-common https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common/2.3.1/lifecycle-common-2.3.1.jar
+guava https://repo1.maven.org/maven2/com/google/guava/guava/32.1.3-android/guava-32.1.3-android.jar
+failureaccess https://repo1.maven.org/maven2/com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar

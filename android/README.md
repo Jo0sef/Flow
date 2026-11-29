@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.26, code 32).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.31, code 37).
 
 ## Important: how this project was made
 
@@ -10,7 +10,9 @@ The original Android source was lost. This project was reconstructed from the pu
 - `app/` is an apktool project: manifest, resources, assets, native libs and **smali**
   (compiled-code assembly). It is the real source of everything except the player screen.
 - `java/` holds ordinary Java source that replaces or adds classes: `PlayerView.java`
-  (rewritten player screen) and `OldNotice.java` (one-time "delete the old app" dialog).
+  (rewritten player screen), `PlayService.java` (media notification and session, replaces the old
+  smali `PlayService`), `ExoMP.java` (a `MediaPlayer` subclass backed by Media3 ExoPlayer) and
+  `OldNotice.java` (one-time "delete the old app" dialog).
   Edit these like normal source.
 - `reference/decompiled-java-1.5.21/` is jadx output of the original app, for reading only.
   It does not compile as is. Use it to understand the code, then change the smali in `app/`,
@@ -23,7 +25,8 @@ The smali tree also has a `com/jo0sef/netscope` package. It was already in the s
 ## Build
 
 Needs JDK 11+, curl, unzip, zip. The script downloads apktool 2.10.0, Android build-tools 34,
-platform 33, ecj and dex2jar into `.tools/`.
+platform 33, ecj and dex2jar into `.tools/`, and the Media3, androidx and guava jars listed in
+`libs.txt` into `.tools/libs/`. The Java classes and those libraries are dexed into extra dex files.
 
     KEYSTORE=/path/to/flow.jks KS_PASS=... KS_ALIAS=flowtest ./build.sh
 
@@ -48,6 +51,17 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.31
+
+Changes since 1.5.26 (1.5.27 to 1.5.30 were test builds, all included):
+
+- Player engine: Media3 ExoPlayer 1.3.1 replaces the platform `MediaPlayer` for playback. `ExoMP` extends `MediaPlayer`, so `Player.smali` only changed one `new-instance`. Playback speed now takes effect (the old `MediaPlayer` ignored it on the owner's emulator).
+- Notification: previous, play/pause, next and a speed button, with a media session (lock screen and headset controls). `PlayService.java` replaces the smali class.
+- Background audio: the player is not paused when the app is minimized (`MainActivity.onStop` only detaches the video surface); `PlayService` runs as a foreground service and ExoPlayer holds a wake lock. Only inspected in code, see "Not verified".
+- Root cause of the earlier speed/title/"no media" symptoms: `ecj` inlined the initial values of `Player` static fields (`path`, `title`, `speed`, ...) into the Java classes, so Java code never saw the values set later. Those initial values are removed from `Player.smali` and set in `<clinit>` instead. Rule: a smali static field that Java reads must not have an initial value.
+- Build: `build.sh` fetches the jars in `libs.txt` and writes several dex files. APK is about 11.5 MB (was 9.0 MB).
+- Known issue: on the owner's emulator, YouTube downloads failed with "HTTP 403" in this build while the 1.5.26 build downloaded the same video. The download code and `extractors.js` are identical in both builds; the cause is not found yet.
 
 ## 1.5.26
 
@@ -76,4 +90,4 @@ Compile Java with `-encoding UTF-8`, otherwise Arabic strings turn into "?".
 ## Not verified
 
 Nothing here has an automated test. Behavior was checked by the owner on a phone for 1.5.23
-(rotation and full screen); everything else was verified by inspection only.
+(rotation and full screen) and, for 1.5.31, on an Android 12 emulator (title, next/previous and speed work). Background audio with the screen off, the notification on a real phone, and the YouTube 403 were not tested or are not explained; everything else was verified by inspection only.
