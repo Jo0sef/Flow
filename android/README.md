@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.23, code 29).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.24, code 30).
 
 ## Important: how this project was made
 

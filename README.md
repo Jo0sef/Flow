@@ -39,7 +39,7 @@ Flow is a free media and file downloader for iPhone (iOS 15+), made for personal
 
 **Android**
 
-1. Download the `.apk` from the [Android release v1.5.23](https://github.com/Jo0sef/Flow/releases/tag/v1.5.23).
+1. Download the `.apk` from the [Android release v1.5.24](https://github.com/Jo0sef/Flow/releases/tag/v1.5.24).
 2. Open it and allow "install unknown apps" if Android asks.
 3. Later updates: Settings > About > Check for app update.
 4. Coming from Flow 1.5.21 or older? 1.5.22 and later use a new app id, so they install next to the old app. Open the new one, then uninstall the old one (the app offers to do it). Your files in the Flow folder stay.
@@ -59,11 +59,11 @@ A new file is installed only if it parses, defines `flowExtract`, has a higher `
 | Platform | Version | Download |
 |---|---|---|
 | iPhone | 1.0.38 | [Flow-v1.0.38.ipa](https://github.com/Jo0sef/Flow/releases/tag/v1.0.38) |
-| Android | 1.5.23 | [Flow-android-1.5.23.apk](https://github.com/Jo0sef/Flow/releases/tag/v1.5.23) |
+| Android | 1.5.24 | [Flow-android-1.5.24.apk](https://github.com/Jo0sef/Flow/releases/tag/v1.5.24) |
 
 ## Build from source
 
-Source is in [`ios/`](ios): the iPhone app as of 1.0.38 (single `main.m`, `Info.plist`, `assets/`). Run `build.sh` with clang, lld and an iPhoneOS SDK (see the header of the script) to get an unsigned `.ipa`, then sign it with your Apple ID. The old 1.0.26 split source is kept in `ios/legacy-1.0.26/`. The Android project (version 1.5.23) is in [`android/`](android). It is an apktool project rebuilt from the published APK plus small Java classes, not the original source (see `android/README.md`). `android/reference/` has readable decompiled Java for reading only. The signing key is not in this repo.
+Source is in [`ios/`](ios): the iPhone app as of 1.0.38 (single `main.m`, `Info.plist`, `assets/`). Run `build.sh` with clang, lld and an iPhoneOS SDK (see the header of the script) to get an unsigned `.ipa`, then sign it with your Apple ID. The old 1.0.26 split source is kept in `ios/legacy-1.0.26/`. The Android project (version 1.5.24) is in [`android/`](android). It is an apktool project rebuilt from the published APK plus small Java classes, not the original source (see `android/README.md`). `android/reference/` has readable decompiled Java for reading only. The signing key is not in this repo.
 
 ### Repo layout
 

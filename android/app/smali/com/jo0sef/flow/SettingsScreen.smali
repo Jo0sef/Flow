@@ -2897,7 +2897,7 @@
 
     move-result-object v0
 
-    const/4 v1, 0x4
+    const/4 v1, 0x6
 
     new-array v1, v1, [F
 
@@ -2922,7 +2922,9 @@
     :array_0
     .array-data 4
         0x3f000000    # 0.5f
+        0x3f400000    # 0.75f
         0x3f800000    # 1.0f
+        0x3fa00000    # 1.25f
         0x3fc00000    # 1.5f
         0x40000000    # 2.0f
     .end array-data
@@ -3959,43 +3961,47 @@
 
     move-result v0
 
-    const/high16 v1, 0x3f000000    # 0.5f
+    const/4 v5, 0x5
 
-    cmpg-float v1, v0, v1
-
-    if-gtz v1, :cond_0
-
-    const/4 v0, 0x0
-
-    :goto_0
-    move v5, v0
-
-    goto :goto_1
-
-    :cond_0
-    cmpg-float v1, v0, v2
-
-    if-gtz v1, :cond_1
-
-    const/4 v0, 0x1
-
-    goto :goto_0
-
-    :cond_1
     const/high16 v1, 0x3fc00000    # 1.5f
 
-    cmpg-float v0, v0, v1
+    cmpl-float v1, v0, v1
 
-    if-gtz v0, :cond_2
+    if-gtz v1, :goto_1
 
-    const/4 v0, 0x2
+    const/4 v5, 0x4
 
-    goto :goto_0
+    const/high16 v1, 0x3fa00000    # 1.25f
 
-    :cond_2
-    const/4 v0, 0x3
+    cmpl-float v1, v0, v1
 
-    goto :goto_0
+    if-gtz v1, :goto_1
+
+    const/4 v5, 0x3
+
+    const/high16 v1, 0x3f800000    # 1.0f
+
+    cmpl-float v1, v0, v1
+
+    if-gtz v1, :goto_1
+
+    const/4 v5, 0x2
+
+    const/high16 v1, 0x3f400000    # 0.75f
+
+    cmpl-float v1, v0, v1
+
+    if-gtz v1, :goto_1
+
+    const/4 v5, 0x1
+
+    const/high16 v1, 0x3f000000    # 0.5f
+
+    cmpl-float v1, v0, v1
+
+    if-gtz v1, :goto_1
+
+    const/4 v5, 0x0
 
     :goto_1
     const-string v0, "Default speed"
@@ -4007,17 +4013,46 @@
 
     move-result-object v3
 
-    const-string v0, "1.5x"
+    const/4 v0, 0x6
+
+    new-array v4, v0, [Ljava/lang/String;
+
+    const/4 v0, 0x0
+
+    const-string v1, "0.5x"
+
+    aput-object v1, v4, v0
+
+    const/4 v0, 0x1
+
+    const-string v1, "0.75x"
+
+    aput-object v1, v4, v0
+
+    const/4 v0, 0x2
+
+    const-string v1, "1x"
+
+    aput-object v1, v4, v0
+
+    const/4 v0, 0x3
+
+    const-string v1, "1.25x"
+
+    aput-object v1, v4, v0
+
+    const/4 v0, 0x4
+
+    const-string v1, "1.5x"
+
+    aput-object v1, v4, v0
+
+    const/4 v0, 0x5
 
     const-string v1, "2x"
 
-    const-string v2, "0.5x"
+    aput-object v1, v4, v0
 
-    const-string v4, "1x"
-
-    filled-new-array {v2, v4, v0, v1}, [Ljava/lang/String;
-
-    move-result-object v4
 
     new-instance v6, Lcom/jo0sef/flow/SettingsScreen$$ExternalSyntheticLambda4;
 

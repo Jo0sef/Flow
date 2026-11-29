@@ -20,7 +20,12 @@ import android.content.res.ColorStateList;
 
 /* Rewritten player overlay: same features as 1.5.21, plus a landscape layout. */
 public class PlayerView extends FrameLayout {
-    static final float[] SPEEDS = {1.0f, 1.25f, 1.5f, 2.0f, 0.5f, 0.75f};
+    static final float[] SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+
+    static String speedLabel(float sp) {
+        String t = (sp == (float) Math.round(sp)) ? String.valueOf(Math.round(sp)) : String.valueOf(sp);
+        return t + "x";
+    }
     final MainActivity a;
     ImageView art;
     TextView cur;
@@ -213,11 +218,28 @@ public class PlayerView extends FrameLayout {
         this.speedBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                /* Next speed after the current one (nearest match, so odd saved values still work). */
                 int idx = 0;
+                float best = 99f;
                 for (int i = 0; i < SPEEDS.length; i++) {
-                    if (SPEEDS[i] == Player.speed) idx = i;
+                    float d = Math.abs(SPEEDS[i] - Player.speed);
+                    if (d < best) {
+                        best = d;
+                        idx = i;
+                    }
                 }
-                Player.setSpeed(SPEEDS[(idx + 1) % SPEEDS.length]);
+                float next = SPEEDS[(idx + 1) % SPEEDS.length];
+                try {
+                    Player.setSpeed(next);
+                } catch (Throwable t) {
+                    Player.speed = next;
+                }
+                /* Update the label right here, not only through the listener. */
+                speedBtn.setText(speedLabel(next));
+                try {
+                    S.sp.edit().putFloat("playspeed", next).apply();
+                } catch (Throwable t) {
+                }
                 scheduleHide();
             }
         });
@@ -449,10 +471,7 @@ public class PlayerView extends FrameLayout {
     void refresh() {
         this.playBtn.setImageResource(Player.playing() ? R.drawable.ic_pause : R.drawable.ic_play);
         this.repeatBtn.setColorFilter(Player.loop ? S.accent() : 2013265919);
-        StringBuilder sb = new StringBuilder();
-        sb.append(Player.speed == ((float) ((int) Player.speed)) ? String.valueOf((int) Player.speed) : String.valueOf(Player.speed));
-        sb.append("x");
-        this.speedBtn.setText(sb.toString());
+        this.speedBtn.setText(speedLabel(Player.speed));
         if (this.art != null) {
             this.art.setImageBitmap(Player.cover);
         }
