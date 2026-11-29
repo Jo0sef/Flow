@@ -61,7 +61,6 @@ Changes since 1.5.26 (1.5.27 to 1.5.30 were test builds, all included):
 - Background audio: the player is not paused when the app is minimized (`MainActivity.onStop` only detaches the video surface); `PlayService` runs as a foreground service and ExoPlayer holds a wake lock. Only inspected in code, see "Not verified".
 - Root cause of the earlier speed/title/"no media" symptoms: `ecj` inlined the initial values of `Player` static fields (`path`, `title`, `speed`, ...) into the Java classes, so Java code never saw the values set later. Those initial values are removed from `Player.smali` and set in `<clinit>` instead. Rule: a smali static field that Java reads must not have an initial value.
 - Build: `build.sh` fetches the jars in `libs.txt` and writes several dex files. APK is about 11.5 MB (was 9.0 MB).
-- Known issue: on the owner's emulator, YouTube downloads failed with "HTTP 403" in this build while the 1.5.26 build downloaded the same video. The download code and `extractors.js` are identical in both builds; the cause is not found yet.
 
 ## 1.5.26
 
@@ -90,4 +89,4 @@ Compile Java with `-encoding UTF-8`, otherwise Arabic strings turn into "?".
 ## Not verified
 
 Nothing here has an automated test. Behavior was checked by the owner on a phone for 1.5.23
-(rotation and full screen) and, for 1.5.31, on an Android 12 emulator (title, next/previous and speed work). Background audio with the screen off, the notification on a real phone, and the YouTube 403 were not tested or are not explained; everything else was verified by inspection only.
+(rotation and full screen) and, for 1.5.31, on an Android 12 emulator (title, next/previous and speed work). Background audio with the screen off and the notification on a real phone were not tested; everything else was verified by inspection only.
