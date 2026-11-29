@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.24, code 30).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.23, code 29).
 
 ## Important: how this project was made
 
@@ -15,7 +15,7 @@ The original Android source was lost. This project was reconstructed from the pu
 - `reference/decompiled-java-1.5.21/` is jadx output of the original app, for reading only.
   It does not compile as is. Use it to understand the code, then change the smali in `app/`,
   or write a Java replacement class under `java/` and delete the matching smali files.
-- The build reproduces the published 1.5.23 APK with identical contents for every file except the
+- The build (up to 1.5.23) reproduced the published 1.5.23 APK with identical contents for every file except the
   signature block (checked: all entries identical, including both dex files).
 
 The smali tree also has a `com/jo0sef/netscope` package. It was already in the shipped APK.
@@ -48,6 +48,10 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.24
+
+- Player speed button cycles 0.5x, 0.75x, 1x, 1.25x, 1.5x, 2x (`PlayerView.java`); Settings > Default speed has the same six options (`SettingsScreen.smali`, method `player` and its lambda).
 
 ## What was changed from 1.5.21
 
