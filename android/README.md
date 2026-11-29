@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.23, code 29).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.26, code 32).
 
 ## Important: how this project was made
 
@@ -48,6 +48,14 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.26
+
+- Player speed button: cycles 0.5x, 0.75x, 1x, 1.25x, 1.5x, 2x and wraps. The current speed is kept in `PlayerView.curSpeed`, so the label and the next step no longer depend on `Player.speed` alone.
+- The speed is applied to the one `MediaPlayer` (`Player.mp`) with `getPlaybackParams()`/`setPlaybackParams()`, read back, and retried once. A paused player stays paused.
+- A `MediaPlayer` error within 3 seconds of a speed change no longer marks the player as not prepared (`Player.lambda$start$4` calls `PlayerView.onPlayerError`), and a toast reports it.
+- Known limit: some Android layers on PC (emulators) accept the speed but play at 1x. On those, speed has no effect. Not confirmed on a real phone yet.
+- 1.5.24 and 1.5.25 were short-lived test builds; their changes are included.
 
 ## 1.5.24
 

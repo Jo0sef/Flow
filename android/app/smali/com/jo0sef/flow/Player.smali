@@ -514,7 +514,19 @@
 .end method
 
 .method static synthetic lambda$start$4(ILandroid/media/MediaPlayer;II)Z
-    .locals 0
+    .locals 1
+
+    invoke-static {p2, p3}, Lcom/jo0sef/flow/PlayerView;->onPlayerError(II)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_hook
+
+    const/4 v0, 0x1
+
+    return v0
+
+    :cond_hook
 
     .line 45
     sget p1, Lcom/jo0sef/flow/Player;->generation:I
