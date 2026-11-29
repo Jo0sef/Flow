@@ -1761,6 +1761,10 @@
     .line 216
     invoke-virtual {p1}, Landroid/app/AlertDialog;->dismiss()V
 
+    invoke-static {p5}, Lcom/jo0sef/flow/PlaylistFlow;->localize(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object p5
+
     if-nez p4, :cond_3
 
     if-nez p5, :cond_0
@@ -3706,6 +3710,16 @@
 
 .method startLinkEx(Ljava/lang/String;Z)V
     .locals 2
+
+    invoke-static {p0, p1}, Lcom/jo0sef/flow/PlaylistFlow;->intercept(Lcom/jo0sef/flow/MainActivity;Ljava/lang/String;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_pl
+
+    return-void
+
+    :cond_pl
 
     const-string v0, "Reading the link..."
 

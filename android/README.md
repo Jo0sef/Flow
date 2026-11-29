@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.31, code 37).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.35, code 41).
 
 ## Important: how this project was made
 
@@ -52,6 +52,17 @@ own versionName. Rules for a release:
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
 
+## 1.5.35
+
+Changes since 1.5.31 (1.5.32 to 1.5.34 were test builds, all included):
+
+- YouTube playlists: pasting a playlist link opens a picker (`PlaylistFlow.java`, reusing `PickerView`). Pick videos, then they download one by one. Extractor: `youtubePlaylist` (InnerTube browse, paged).
+- YouTube Mix: Mix links (`list=RD...`) load up to 50 videos through the "next" API. A watch link that carries a Mix asks "This video only" or "Mix". "My Mix" (`RDMM`) needs a login and shows a message.
+- Age-restricted videos: a clear message (English or Arabic, follows the app language). In a playlist they are skipped and counted.
+- Select all in Files, and a select mode in Downloads (`SelectTools.java`). Deleting from Downloads no longer deletes the files.
+- Instagram: more tolerant parsing, backslashes and `&amp;` stripped from links. Extractors `FLOW_VERSION` 15.
+- Same signing key as 1.5.31, so it installs as an update.
+
 ## 1.5.31
 
 Changes since 1.5.26 (1.5.27 to 1.5.30 were test builds, all included):
@@ -89,4 +100,4 @@ Compile Java with `-encoding UTF-8`, otherwise Arabic strings turn into "?".
 ## Not verified
 
 Nothing here has an automated test. Behavior was checked by the owner on a phone for 1.5.23
-(rotation and full screen) and, for 1.5.31, on an Android 12 emulator (title, next/previous and speed work). Background audio with the screen off and the notification on a real phone were not tested; everything else was verified by inspection only.
+(rotation and full screen) and, for 1.5.31, on an Android 12 emulator (title, next/previous and speed work). The 1.5.32 to 1.5.35 features were checked by the owner on Android; extractors were also run in Node against live YouTube. Background audio with the screen off and the notification on a real phone were not tested; everything else was verified by inspection only.

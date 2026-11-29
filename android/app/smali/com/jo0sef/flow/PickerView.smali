@@ -600,6 +600,10 @@
     move-result-object v6
 
     :goto_7
+    invoke-static {v3, v6}, Lcom/jo0sef/flow/PlaylistFlow;->rowSize(Lorg/json/JSONObject;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v6
+
     const/high16 v13, 0x41600000    # 14.0f
 
     const/4 v14, 0x1
@@ -1089,6 +1093,19 @@
 
     check-cast v0, Lorg/json/JSONObject;
 
+    iget-object v1, p0, Lcom/jo0sef/flow/PickerView;->a:Lcom/jo0sef/flow/MainActivity;
+
+    iget-object v2, p0, Lcom/jo0sef/flow/PickerView;->info:Lorg/json/JSONObject;
+
+    invoke-static {v1, v0, v2, p0}, Lcom/jo0sef/flow/PlaylistFlow;->goPlaylist(Lcom/jo0sef/flow/MainActivity;Lorg/json/JSONObject;Lorg/json/JSONObject;Landroid/view/View;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_notpl
+
+    return-void
+
+    :cond_notpl
     .line 139
     iget-object v1, p0, Lcom/jo0sef/flow/PickerView;->info:Lorg/json/JSONObject;
 

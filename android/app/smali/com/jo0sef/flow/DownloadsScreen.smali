@@ -656,6 +656,15 @@
 .method synthetic lambda$row$6$com-jo0sef-flow-DownloadsScreen(Lcom/jo0sef/flow/Job;Landroid/view/View;)V
     .locals 1
 
+    invoke-static {p0, p1}, Lcom/jo0sef/flow/SelectTools;->dlClick(Lcom/jo0sef/flow/DownloadsScreen;Lcom/jo0sef/flow/Job;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_dlgo
+
+    return-void
+
+    :cond_dlgo
     .line 208
     iget p2, p1, Lcom/jo0sef/flow/Job;->state:I
 
@@ -859,6 +868,8 @@
 
     :goto_1
     invoke-virtual {v0, v1}, Landroid/widget/LinearLayout;->setVisibility(I)V
+
+    invoke-static {p0}, Lcom/jo0sef/flow/SelectTools;->dlBar(Lcom/jo0sef/flow/DownloadsScreen;)V
 
     return-void
 
@@ -1746,6 +1757,10 @@
     const/4 v3, 0x0
 
     invoke-virtual {v1, v3, v3, v3, v2}, Landroid/widget/FrameLayout;->setPaddingRelative(IIII)V
+
+    move-object/from16 v2, p1
+
+    invoke-static {v1, v2}, Lcom/jo0sef/flow/SelectTools;->dlDecorate(Landroid/view/View;Lcom/jo0sef/flow/Job;)V
 
     return-object v1
 

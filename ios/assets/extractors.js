@@ -3,7 +3,7 @@
 // Bridge provided by the app: http({url, method, headers, body}) -> Promise<{status, headers, text, url}>
 // Each extractor returns {title, thumb, duration, uploader, formats:[...]}
 // format: {id, kind:'muxed'|'video'|'audio', label, detail, ext, size, height, url, headers}
-var FLOW_VERSION = 11;
+var FLOW_VERSION = 15;
 // FLOW_MIN_NATIVE (optional): lowest app native level this file needs. Older apps skip the file.
 function flowSelfTest() { return typeof http === "function" && typeof flowExtract === "function"; }
 var UA_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1';
@@ -75,7 +75,7 @@ function gvHost(u) { var m = u.match(/^https:\/\/([^\/]+)\//); return m ? m[1] :
 async function youtube(url) {
   var id = ytId(url);
   if (!id) throw new Error('Could not find the video id in this link');
-  var d = null, lastReason = '', cands = [], plog = [], diagDone = false, allErr = true, loginCount = 0;
+  var d = null, lastReason = '', cands = [], plog = [], diagDone = false, allErr = true, loginCount = 0, ageGate = false;
   for (var i = 0; i < YT_CLIENTS.length && !d; i++) {
     try {
       var tp = Date.now();
@@ -114,6 +114,7 @@ async function youtube(url) {
         }
       }
       lastReason = (j.playabilityStatus && (j.playabilityStatus.reason || st)) || 'unavailable';
+      if (/age|inappropriate/i.test(String((j.playabilityStatus && (j.playabilityStatus.reason || '')) || '')) && st === 'LOGIN_REQUIRED') ageGate = true;
       plog.push(YT_CLIENTS[i].name + ': ' + String(st || 'no streams') + ' (' + (Date.now() - tp) + 'ms)');
     } catch (e) { lastReason = String(e.message || e); plog.push(YT_CLIENTS[i].name + ': ' + String(e.message || e).slice(0, 60) + ' (' + (Date.now() - tp) + 'ms)'); }
   }
@@ -121,6 +122,7 @@ async function youtube(url) {
     throw new Error('YouTube is blocking this connection: the video server does not answer from your network. Try mobile data or a VPN. [' + plog.join(' | ') + ']');
   }
   if (!d && cands.length) d = cands[0];
+  if (!d && ageGate) throw new Error('AGE_RESTRICTED: this video is age-restricted and YouTube needs a signed-in account to play it.');
   if (!d) throw new Error('YouTube: ' + lastReason);
   var probeStatus = d.__probe || 0;
   var vd = d.videoDetails || {};
@@ -161,6 +163,91 @@ async function youtube(url) {
   out.formats.forEach(function (f) { f.client = d.__client.name; f.probe = probeStatus; f.probelog = plog.join(' | '); });
   if (!out.formats.length) throw new Error('YouTube: no playable MP4 formats were returned');
   return out;
+}
+
+// ---------- YouTube playlists ----------
+// A /playlist?list=... link returns {playlist:true, title, items:[{id,title,duration,thumb}]}; the app then extracts each video.
+function plId(u){var m=u.match(/[?&]list=([A-Za-z0-9_-]+)/);return m?m[1]:null;}
+async function ytBrowse(body){
+  var r = await http({ url:'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', method:'POST', timeout:12,
+    headers:{'Content-Type':'application/json','User-Agent':UA_DESK,'X-YouTube-Client-Name':'1','X-YouTube-Client-Version':'2.20250312.04.00','Origin':'https://www.youtube.com','Accept-Language':'en-US,en;q=0.9'},
+    body: JSON.stringify(Object.assign({context:{client:{clientName:'WEB',clientVersion:'2.20250312.04.00',hl:'en',gl:'US'}}}, body))});
+  if (r.status!==200) throw new Error('YouTube HTTP '+r.status);
+  return JSON.parse(r.text);
+}
+function ytWalk(o, fn){ if(!o||typeof o!=='object')return; if(Array.isArray(o)){for(var i=0;i<o.length;i++)ytWalk(o[i],fn);return;} fn(o); for(var k in o)ytWalk(o[k],fn); }
+function ytFindCont(j){
+  var t=null;
+  (function w(o){ if(!o||typeof o!=='object')return;
+    if(Array.isArray(o)){
+      var has=false,ci=null;
+      for(var i=0;i<o.length;i++){ var e=o[i]; if(e&&typeof e==='object'){ if(e.lockupViewModel||e.playlistVideoRenderer)has=true; if(e.continuationItemRenderer)ci=e.continuationItemRenderer; if(e.continuationItemViewModel)ci=e.continuationItemViewModel; } }
+      if(has&&ci){ ytWalk(ci,function(q){ if(q.continuationCommand&&q.continuationCommand.token) t=q.continuationCommand.token; }); }
+    }
+    for(var k in o)w(o[k]);
+  })(j);
+  return t;
+}
+function ytText(t){ if(!t)return ''; if(t.simpleText)return t.simpleText; if(t.runs)return t.runs.map(function(x){return x.text;}).join(''); return ''; }
+async function ytNext(body){
+  var r = await http({ url:'https://www.youtube.com/youtubei/v1/next?prettyPrint=false', method:'POST', timeout:12,
+    headers:{'Content-Type':'application/json','User-Agent':UA_DESK,'X-YouTube-Client-Name':'1','X-YouTube-Client-Version':'2.20250312.04.00','Origin':'https://www.youtube.com','Accept-Language':'en-US,en;q=0.9'},
+    body: JSON.stringify(Object.assign({context:{client:{clientName:'WEB',clientVersion:'2.20250312.04.00',hl:'en',gl:'US'}}}, body))});
+  if (r.status!==200) throw new Error('YouTube HTTP '+r.status);
+  return JSON.parse(r.text);
+}
+// A video based Mix (list=RD<videoId>): the next API returns about 25 videos per call; chain a few calls, cap at 50.
+async function youtubeMix(listId, videoId){
+  var items=[], seen={}, title='', from=videoId, rounds=0;
+  while(items.length<50 && rounds<4){
+    var j=await ytNext({videoId:from, playlistId:listId}); rounds++;
+    var added=0, lastId=null;
+    ytWalk(j,function(o){
+      if(o.playlistPanelRenderer && !title) title=ytText(o.playlistPanelRenderer.title)||o.playlistPanelRenderer.title||'';
+      if(o.playlistPanelVideoRenderer && o.playlistPanelVideoRenderer.videoId){
+        var v=o.playlistPanelVideoRenderer; lastId=v.videoId; if(seen[v.videoId])return; seen[v.videoId]=1; added++;
+        var th=(v.thumbnail&&v.thumbnail.thumbnails)||[]; var lt=ytText(v.lengthText), dur=0;
+        if(lt){var p=lt.split(':'); if(p.every(function(x){return /^\d+$/.test(x);})) dur=p.reduce(function(a,x){return a*60+parseInt(x,10);},0);}
+        items.push({id:v.videoId,title:ytText(v.title),duration:dur,thumb:th.length?th[th.length-1].url:'',playable:true});
+      }
+    });
+    if(!added||!lastId||lastId===from) break;
+    from=lastId;
+  }
+  if(!items.length) throw new Error('This Mix could not be read. Personal mixes (My Mix) need a signed-in account.');
+  items=items.slice(0,50);
+  return { playlist:true, mix:true, id:listId, title:title||'Mix', count:items.length, items:items };
+}
+async function youtubePlaylist(url){
+  var id=plId(url); if(!id) throw new Error('No playlist id in this link.');
+  var vq=(url.match(/[?&]v=([A-Za-z0-9_-]{11})/)||[])[1];
+  if(/^RD/.test(id) && id.length===13 && (vq||id.slice(2))) return youtubeMix(id, vq||id.slice(2));
+  var items=[], seen={}, title='', tok=null, pages=0;
+  do {
+    var j = await ytBrowse(tok?{continuation:tok}:{browseId:'VL'+id});
+    tok=null; pages++;
+    ytWalk(j,function(o){
+      if(o.playlistVideoRenderer && o.playlistVideoRenderer.videoId){
+        var v=o.playlistVideoRenderer; if(seen[v.videoId])return; seen[v.videoId]=1;
+        var th=(v.thumbnail&&v.thumbnail.thumbnails)||[];
+        items.push({id:v.videoId,title:ytText(v.title),duration:parseInt(v.lengthSeconds||'0',10)||0,thumb:th.length?th[th.length-1].url:'',playable:v.isPlayable!==false});
+      }
+      if(o.lockupViewModel && o.lockupViewModel.contentId && /VIDEO/.test(o.lockupViewModel.contentType||'') && !seen[o.lockupViewModel.contentId]){
+        var lv=o.lockupViewModel; seen[lv.contentId]=1;
+        var tt=(((lv.metadata||{}).lockupMetadataViewModel||{}).title||{}).content||'';
+        var src=[],dur=0;
+        ytWalk(lv.contentImage,function(q){ if(q.sources&&q.sources.length&&!src.length)src=q.sources; if(q.thumbnailBadgeViewModel&&q.thumbnailBadgeViewModel.text&&!dur){var p=String(q.thumbnailBadgeViewModel.text).split(':'); if(p.length>=2&&p.every(function(x){return /^\d+$/.test(x);})){dur=p.reduce(function(a,x){return a*60+parseInt(x,10);},0);}} });
+        items.push({id:lv.contentId,title:tt,duration:dur,thumb:src.length?src[src.length-1].url:'',playable:true});
+      }
+      if(!title && o.pageHeaderRenderer && o.pageHeaderRenderer.pageTitle) title=o.pageHeaderRenderer.pageTitle;
+      if(!title && o.playlistHeaderRenderer) title=ytText(o.playlistHeaderRenderer.title);
+      if(!title && o.pageHeaderViewModel && o.pageHeaderViewModel.title && o.pageHeaderViewModel.title.dynamicTextViewModel) title=(o.pageHeaderViewModel.title.dynamicTextViewModel.text||{}).content||'';
+    });
+    tok=ytFindCont(j);
+  } while(tok && pages<30 && items.length<1000);
+  if(!items.length && /^RD/.test(id)) throw new Error('MIX_NEEDS_LOGIN: this Mix is personal or not available without signing in.');
+  if(!items.length) throw new Error('This playlist is empty, private or not available.');
+  return { playlist:true, id:id, title:title||'Playlist', count:items.length, items:items.filter(function(x){return x.playable;}) };
 }
 
 // ---------- X / Twitter ----------
@@ -333,14 +420,20 @@ function decodeEnt(s) {
 
 // ---------- Instagram ----------
 function igCode(u) { var m = u.match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/); return m ? m[1] : null; }
+function igClean(u) { return String(u || '').replace(/\\u0026/g, '&').replace(/\\+\//g, '/').replace(/&amp;/g, '&').replace(/\\/g, '').trim(); }
 async function instagram(url) {
   var code = igCode(url);
   if (!code) throw new Error('Instagram: paste a link to a post or reel');
-  var r = await http({ url: 'https://www.instagram.com/p/' + code + '/embed/captioned/', headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } });
-  var html = r.text || '';
-  var vu = null;
-  var m = html.match(/"video_url"\s*:\s*"([^"]+)"/);
-  if (m) vu = fixEsc(m[1]);
+  var html = '', vu = null, eu = ['https://www.instagram.com/p/' + code + '/embed/captioned/', 'https://www.instagram.com/reel/' + code + '/embed/captioned/', 'https://www.instagram.com/p/' + code + '/embed/'];
+  for (var q = 0; q < eu.length && !vu; q++) {
+    try { var r = await http({ url: eu[q], headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } }); html = r.text || ''; } catch (e) { continue; }
+    var flat = html.replace(/\\+\//g, '/').replace(/\\+"/g, '"').replace(/\\u0026/g, '&');
+    var g = flat.match(/"video_url"\s*:\s*"(https:[^"]+)"/) || flat.match(/"video_versions"\s*:\s*\[\s*\{[^\]]*?"url"\s*:\s*"(https:[^"]+)"/);
+    if (g) { vu = g[1]; break; }
+    if (q < eu.length - 1 && !/video/.test(flat)) continue;
+  }
+  var m;
+  if (!vu) { m = html.match(/"video_url"\s*:\s*"([^"]+)"/); if (m) vu = fixEsc(m[1]); }
   if (!vu) { m = html.match(/<video[^>]+src="([^"]+)"/); if (m) vu = fixEsc(m[1]); }
   var th = html.match(/"display_url"\s*:\s*"([^"]+)"/) || html.match(/class="EmbeddedMediaImage"[^>]+src="([^"]+)"/);
   var cap = html.match(/class="Caption"[\s\S]*?<\/a>([\s\S]*?)<div/);
@@ -350,8 +443,10 @@ async function instagram(url) {
     if (j) { try { var o = JSON.parse(JSON.parse('"' + j[1] + '"')); var sm = o.gql_data && o.gql_data.shortcode_media; if (sm) { vu = sm.video_url; if (!title && sm.edge_media_to_caption.edges[0]) title = sm.edge_media_to_caption.edges[0].node.text.slice(0, 80); } } catch (e) {} }
   }
   if (!vu) throw new Error('Instagram: no public video was found. Private accounts, or posts that need login, are not supported.');
+  vu = igClean(vu);
+  if (!/^https?:\/\/[^\/\s]+\//.test(vu)) throw new Error('Instagram: could not read the video address. Try again later.');
   var h = { 'User-Agent': UA_IOS, 'Referer': 'https://www.instagram.com/' };
-  var res = { title: decodeEnt(title || ('Instagram ' + code)), uploader: '', thumb: th ? fixEsc(th[1]) : '', duration: 0,
+  var res = { title: decodeEnt(title || ('Instagram ' + code)), uploader: '', thumb: th ? igClean(fixEsc(th[1])) : '', duration: 0,
     formats: [{ id: 'ig', kind: 'muxed', label: 'Video', detail: 'MP4', ext: 'mp4', size: 0, url: vu, headers: h }] };
   await fillSizes(res.formats);
   res.note = 'Instagram gives one video quality for public posts.';
@@ -407,6 +502,7 @@ async function flowExtract(url) {
   var host = (url.match(/^https?:\/\/([^\/?#]+)/i) || [])[1];
   if (!host) throw new Error('That does not look like a link.');
   host = host.toLowerCase();
+  if (/(^|\.)youtube\.com$/.test(host) && /^https?:\/\/[^\/]+\/playlist\?/i.test(url) && /[?&]list=[A-Za-z0-9_-]+/.test(url)) return youtubePlaylist(url);
   if (/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(host)) return youtube(url);
   if (/(^|\.)(twitter\.com|x\.com|t\.co)$/.test(host)) { if (host === 't.co') url = await resolveShort(url); return twitter(url); }
   if (/(^|\.)(facebook\.com|fb\.watch|fb\.com)$/.test(host)) { if (host === 'fb.watch') url = await resolveShort(url); return facebook(url); }

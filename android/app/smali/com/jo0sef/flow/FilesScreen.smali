@@ -5500,6 +5500,8 @@
 
     invoke-virtual {v0, v1}, Landroid/widget/ImageView;->setImageResource(I)V
 
+    invoke-static {p0}, Lcom/jo0sef/flow/SelectTools;->filesBar(Lcom/jo0sef/flow/FilesScreen;)V
+
     return-void
 .end method
 

@@ -703,6 +703,7 @@ static void SaveCoverSidecar(NSString *path, NSData *jpg) { if (jpg.length && pa
     [UD() setObject:a forKey:@"history"];
 }
 - (Job *)makeJob:(NSString *)url name:(NSString *)name {
+    url = [[url stringByReplacingOccurrencesOfString:@"\\" withString:@""] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
     Job *j = [Job new]; j.url = url; j.date = [NSDate date]; j.fd = -1; j.name = name;
     return j;
 }
@@ -1795,22 +1796,26 @@ static void LoadImage(NSString *url, void (^cb)(UIImage *)) {
     }] resume];
 }
 
+static __weak UITabBarController *gPlTabs = nil;
+static void PlaylistRun(UIViewController *vc, NSArray *items, int n, int height);
 @interface PickerVC : UIViewController
 @property(nonatomic, copy) NSDictionary *info;
 @property(nonatomic, copy) NSArray<NSDictionary *> *fmts;
 @property(nonatomic) NSInteger sel;
 @property(nonatomic, strong) NSMutableArray<GlassView *> *cards;
 @property(nonatomic, weak) UITabBarController *tabs;
+@property(nonatomic, strong) NSArray *plItems;
+@property(nonatomic) int plN;
 @end
 @implementation PickerVC
-- (NSString *)sizeText:(NSDictionary *)f { int64_t s = [f[@"size"] longLongValue]; return s > 0 ? [@"~" stringByAppendingString:FmtSize(s)] : L(@"Size unknown", @"الحجم مجهول"); }
+- (NSString *)sizeText:(NSDictionary *)f { if (self.plItems) return [NSString stringWithFormat:@"%d%@", self.plN, L(@" videos", @" فيديو")]; int64_t s = [f[@"size"] longLongValue]; return s > 0 ? [@"~" stringByAppendingString:FmtSize(s)] : L(@"Size unknown", @"الحجم مجهول"); }
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = IsLightMode() ? [UIColor colorWithWhite:0.95 alpha:1] : (IsBlackMode() ? UIColor.blackColor : [UIColor colorWithRed:0.05 green:0.07 blue:0.16 alpha:1]);
     NSMutableArray *vids = [NSMutableArray array], *auds = [NSMutableArray array];
     for (NSDictionary *f in self.info[@"formats"]) { if ([f[@"kind"] isEqualToString:@"audio"]) [auds addObject:f]; else [vids addObject:f]; }
     [vids sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) { return [b[@"height"] compare:a[@"height"]]; }];
-    self.fmts = [vids arrayByAddingObjectsFromArray:auds]; self.sel = 0; self.cards = [NSMutableArray array];
+    self.fmts = self.plItems ? self.info[@"plFormats"] : [vids arrayByAddingObjectsFromArray:auds]; self.sel = 0; self.cards = [NSMutableArray array];
     UIScrollView *sv = [UIScrollView new]; sv.translatesAutoresizingMaskIntoConstraints = NO; sv.alwaysBounceVertical = YES; [self.view addSubview:sv];
     UIView *top = [UIView new]; top.translatesAutoresizingMaskIntoConstraints = NO; [self.view addSubview:top];
     UIImageView *th = [UIImageView new]; th.translatesAutoresizingMaskIntoConstraints = NO; th.contentMode = UIViewContentModeScaleAspectFill; th.clipsToBounds = YES; th.layer.cornerRadius = 20; th.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.25];
@@ -1871,11 +1876,145 @@ static void LoadImage(NSString *url, void (^cb)(UIImage *)) {
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)go {
     NSDictionary *f = self.fmts[self.sel];
+    if (self.plItems) { gPlTabs = self.tabs; UIViewController *pr = self.presentingViewController; NSArray *it = self.plItems; int n = self.plN, h = [f[@"plh"] intValue]; [self dismissViewControllerAnimated:YES completion:^{ PlaylistRun(pr, it, n, h); }]; return; }
     [[Mgr shared] addFormat:f title:self.info[@"title"] thumb:self.info[@"thumb"]];
     UITabBarController *tb = self.tabs;
     [self dismissViewControllerAnimated:YES completion:^{ tb.selectedIndex = 1; }];
 }
 @end
+
+#pragma mark - YouTube playlists and Mixes
+// Turns the machine codes from extractors.js into a message in the app language.
+static NSString *LocalizeErr(NSString *m) {
+    if ([m hasPrefix:@"AGE_RESTRICTED"]) return L(@"This video is age-restricted. YouTube only plays it for signed-in accounts, so Flow cannot download it.", @"الفيديو ده متقيّد بالعمر. يوتيوب بيشغّله للحسابات المسجّلة بس، فمقدرش أنزّله.");
+    if ([m hasPrefix:@"MIX_NEEDS_LOGIN"]) return L(@"This Mix is personal (My Mix) or not available without signing in, so Flow cannot read it.", @"الميكس ده شخصي (My Mix) أو مش متاح من غير تسجيل دخول، فمقدرش أقراه.");
+    return m;
+}
+static NSString *URLParam(NSString *u, NSString *key) {
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:[NSString stringWithFormat:@"[?&]%@=([A-Za-z0-9_-]+)", key] options:0 error:nil];
+    NSTextCheckingResult *m = [re firstMatchInString:u options:0 range:NSMakeRange(0, u.length)];
+    return m ? [u substringWithRange:[m rangeAtIndex:1]] : nil;
+}
+static BOOL MatchesRx(NSString *s, NSString *rx) { return [s rangeOfString:rx options:NSRegularExpressionSearch | NSCaseInsensitiveSearch].location != NSNotFound; }
+static BOOL IsYTPlaylistURL(NSString *u) { return MatchesRx(u, @"^https?://([a-z0-9-]+\\.)*youtube\\.com/playlist\\?.*list=[a-z0-9_-]+"); }
+static BOOL IsYTMixWatchURL(NSString *u) { return MatchesRx(u, @"^https?://([a-z0-9-]+\\.)*youtube\\.com/watch\\?") && MatchesRx(u, @"[?&]list=rd[a-z0-9_-]+") && MatchesRx(u, @"[?&]v=[a-z0-9_-]{11}"); }
+static BOOL gPlaylistRunning = NO;
+static const int kPlaylistMax = 300;
+
+// Format for the chosen quality. height 0 = audio only.
+static NSDictionary *PickFormat(NSDictionary *info, int height) {
+    NSArray *fs = info[@"formats"]; if (![fs isKindOfClass:NSArray.class]) return nil;
+    NSDictionary *best = nil; int bestH = -1;
+    for (NSDictionary *o in fs) {
+        BOOL au = [o[@"kind"] isEqualToString:@"audio"];
+        if (height == 0) { if (au) return o; continue; }
+        if (au) continue;
+        int h = [o[@"height"] intValue]; if (h > height) continue;
+        if (h > bestH || (h == bestH && [o[@"kind"] isEqualToString:@"muxed"])) { best = o; bestH = h; }
+    }
+    if (!best && height != 0) { int lo = INT_MAX; for (NSDictionary *o in fs) { if ([o[@"kind"] isEqualToString:@"audio"]) continue; int h = [o[@"height"] intValue]; if (h < lo) { lo = h; best = o; } } }
+    return best;
+}
+static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void), BOOL retried);
+
+static void PlaylistRun(UIViewController *vc, NSArray *items, int n, int height) {
+    gPlaylistRunning = YES;
+    __block BOOL cancel = NO;
+    UIAlertController *pa = [UIAlertController alertControllerWithTitle:L(@"Adding playlist…", @"بضيف قايمة التشغيل…") message:[NSString stringWithFormat:@"0 / %d", n] preferredStyle:UIAlertControllerStyleAlert];
+    [pa addAction:[UIAlertAction actionWithTitle:L(@"Stop", @"وقف") style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { cancel = YES; }]];
+    UITabBarController *tb = gPlTabs ?: vc.tabBarController ?: ([vc isKindOfClass:UITabBarController.class] ? (UITabBarController *)vc : nil) ?: vc.presentingViewController.tabBarController;
+    [vc presentViewController:pa animated:YES completion:^{ tb.selectedIndex = 1; }];
+    __block int added = 0, failed = 0, age = 0;
+    __block void (^step)(int);
+    void (^finish)(void) = ^{
+        // Keep everything this needs in locals: the block chain below is released at the end of this call, and a block must not free itself while it runs.
+        UIAlertController *pp = pa; UIViewController *vv = vc; int ad = added, fl = failed, ag = age;
+        gPlaylistRunning = NO;
+        void (^show)(void) = ^{
+            NSString *m = [NSString stringWithFormat:L(@"%d added to downloads", @"اتضاف %d للتنزيلات"), ad];
+            if (fl > 0) {
+                m = [m stringByAppendingFormat:L(@", %d skipped", @"، و%d اتخطوا"), fl];
+                if (ag > 0) m = [m stringByAppendingFormat:L(@" (%d age-restricted)", @" (%d متقيّد بالعمر)"), ag];
+            }
+            Alert(vv, L(@"Playlist", @"قايمة التشغيل"), m);
+        };
+        if (pp.presentingViewController) [pp dismissViewControllerAnimated:YES completion:show]; else show();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (pp.presentingViewController) [pp dismissViewControllerAnimated:NO completion:nil]; });
+        dispatch_async(dispatch_get_main_queue(), ^{ step = nil; });
+    };
+    step = ^(int i) {
+        if (i >= n || cancel) { finish(); return; }
+        NSDictionary *it = items[i];
+        pa.message = [NSString stringWithFormat:@"%d / %d", i + 1, n];
+        NSString *url = [@"https://www.youtube.com/watch?v=" stringByAppendingString:[it[@"id"] description] ?: @""];
+        __block int attempt = 0; __block BOOL got = NO;
+        __block void (^tryOne)(void);
+        tryOne = ^{
+            [[Engine shared] extract:url completion:^(NSDictionary *info, NSString *err) {
+                if (got) return;
+                if (!info && !(err && [err hasPrefix:@"AGE_RESTRICTED"]) && attempt++ < 1) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ tryOne(); }); return; }
+                got = YES; tryOne = nil;
+                NSDictionary *f = info ? PickFormat(info, height) : nil;
+                if (!f) { failed++; if (err && [err hasPrefix:@"AGE_RESTRICTED"]) age++; }
+                else { [[Mgr shared] addFormat:f title:info[@"title"] ?: it[@"title"] thumb:info[@"thumb"] ?: it[@"thumb"]]; added++; }
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (step) step(i + 1); });
+            }];
+        };
+        tryOne();
+        // One slow video must not freeze the whole list: give up on it after 45 s and go on.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (!got) { got = YES; tryOne = nil; failed++; if (step) step(i + 1); } });
+    };
+    step(0);
+}
+static void PlaylistChoose(UIViewController *vc, NSDictionary *info) {
+    NSArray *items = info[@"items"]; int total = (int)items.count, n = MIN(total, kPlaylistMax);
+    BOOL mix = [info[@"mix"] boolValue];
+    NSString *t = [NSString stringWithFormat:@"%@ · %d%@", info[@"title"] ?: (mix ? L(@"Mix", @"ميكس") : L(@"Playlist", @"قايمة تشغيل")), n, L(@" videos", @" فيديو")];
+    NSString *up = total > n ? [NSString stringWithFormat:L(@"The first %d of %d", @"أول %d من %d"), kPlaylistMax, total] : (mix ? L(@"Mix", @"ميكس") : L(@"Playlist", @"قايمة تشغيل"));
+    NSString *th = [items.firstObject isKindOfClass:NSDictionary.class] ? items.firstObject[@"thumb"] : nil;
+    NSArray *fm = @[
+        @{ @"kind": @"plvideo", @"label": L(@"Best quality", @"أعلى جودة"), @"detail": L(@"MP4 · up to 1080p (+ Audio)", @"MP4 · لحد 1080p (+ صوت)"), @"height": @1080, @"plh": @1080 },
+        @{ @"kind": @"plvideo", @"label": @"720p", @"detail": L(@"MP4 · up to 720p (+ Audio)", @"MP4 · لحد 720p (+ صوت)"), @"height": @720, @"plh": @720 },
+        @{ @"kind": @"plvideo", @"label": @"480p", @"detail": L(@"MP4 · up to 480p (+ Audio)", @"MP4 · لحد 480p (+ صوت)"), @"height": @480, @"plh": @480 },
+        @{ @"kind": @"audio", @"label": L(@"Audio", @"صوت"), @"detail": L(@"M4A (taken from each video)", @"M4A (مأخوذ من كل فيديو)"), @"plh": @0 } ];
+    PickerVC *p = [PickerVC new];
+    p.info = @{ @"title": t, @"uploader": up, @"thumb": th ?: @"", @"duration": @0, @"formats": @[], @"plFormats": fm };
+    p.plItems = items; p.plN = n;
+    p.tabs = vc.tabBarController ?: vc.presentingViewController.tabBarController;
+    if (@available(iOS 15.0, *)) {
+        p.modalPresentationStyle = UIModalPresentationPageSheet;
+        UISheetPresentationController *sh = p.sheetPresentationController; sh.detents = @[ UISheetPresentationControllerDetent.largeDetent ]; sh.prefersGrabberVisible = YES;
+    }
+    [vc presentViewController:p animated:YES completion:nil];
+}
+static void PlaylistRead(UIViewController *vc, NSString *url) {
+    if (gPlaylistRunning) { Alert(vc, L(@"Playlist", @"قايمة التشغيل"), L(@"A playlist is already being added", @"فيه قايمة تشغيل بتتضاف دلوقتي")); return; }
+    Busy *b = [Busy show:vc text:L(@"Reading the playlist…", @"بقرا قايمة التشغيل…")];
+    [[Engine shared] extract:url completion:^(NSDictionary *info, NSString *err) {
+        [b hide];
+        if (!info || ![info[@"playlist"] boolValue] || ![info[@"items"] isKindOfClass:NSArray.class]) {
+            Alert(vc, L(@"Could not read this link", @"معرفتش أقرا الرابط ده"), err.length ? LocalizeErr(err) : L(@"Could not read this playlist.", @"معرفتش أقرا قايمة التشغيل دي."));
+            return;
+        }
+        PlaylistChoose(vc, info);
+    }];
+}
+// Called first in StartLinkEx. YES when the link is a playlist or a Mix video and was handled here.
+static BOOL PlaylistIntercept(UIViewController *vc, NSString *s, void (^direct)(void)) {
+    if (IsYTMixWatchURL(s)) {
+        NSString *v = URLParam(s, @"v"), *list = URLParam(s, @"list");
+        NSString *single = [@"https://www.youtube.com/watch?v=" stringByAppendingString:v];
+        NSString *mix = [NSString stringWithFormat:@"https://www.youtube.com/playlist?list=%@&v=%@", list, v];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"This video is in a Mix", @"الفيديو ده جوه ميكس") message:L(@"Download only this video, or the Mix (up to 50 videos)?", @"تنزّل الفيديو ده بس، ولا الميكس كله (لحد 50 فيديو)؟") preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"This video only", @"الفيديو ده بس") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { StartLinkEx(vc, single, direct, NO); }]];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Mix (up to 50)", @"الميكس (لحد 50)") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { PlaylistRead(vc, mix); }]];
+        [a addAction:[UIAlertAction actionWithTitle:L(@"Cancel", @"إلغاء") style:UIAlertActionStyleCancel handler:nil]];
+        [vc presentViewController:a animated:YES completion:nil];
+        return YES;
+    }
+    if (IsYTPlaylistURL(s)) { PlaylistRead(vc, s); return YES; }
+    return NO;
+}
 
 // Entry point for every pasted link. Supported sites go through the extractor, anything else downloads directly.
 static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void), BOOL retried);
@@ -1883,12 +2022,13 @@ static void StartLink(UIViewController *vc, NSString *s, void (^direct)(void)) {
 static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void), BOOL retried) {
     NSURL *u = [NSURL URLWithString:s];
     if (!IsPlatformHost(u.host)) { [[Mgr shared] add:s]; if (direct) direct(); return; }
+    if (!retried && PlaylistIntercept(vc, s, direct)) return;
     Busy *b = [Busy show:vc text:L(@"Reading the link…", @"بقرا الرابط…")];
     [[Engine shared] extract:s completion:^(NSDictionary *res, NSString *err) {
         [b hide];
         if (!res) {
             if (!err) { [[Mgr shared] add:s]; if (direct) direct(); return; }
-            UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Could not read this link", @"معرفتش أقرا الرابط ده") message:[err stringByAppendingString:L(@"\n\nIf this site changed recently, try Settings > Downloads > Update extractors.", @"\n\nلو الموقع اتغير قريب، جرب الإعدادات > التنزيلات > تحديث أدوات الاستخراج.")] preferredStyle:UIAlertControllerStyleAlert];
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Could not read this link", @"معرفتش أقرا الرابط ده") message:[LocalizeErr(err) stringByAppendingString:L(@"\n\nIf this site changed recently, try Settings > Downloads > Update extractors.", @"\n\nلو الموقع اتغير قريب، جرب الإعدادات > التنزيلات > تحديث أدوات الاستخراج.")] preferredStyle:UIAlertControllerStyleAlert];
             if (!retried) [a addAction:[UIAlertAction actionWithTitle:L(@"Try updating extractors", @"جرّب تحدّث أدوات الاستخراج") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
                 Busy *ub = [Busy show:vc text:L(@"Updating extractors…", @"بحدّث أدوات الاستخراج…")];
                 [[Engine shared] updateWithCompletion:^(NSString *m, BOOL ok) { [ub hide]; StartLinkEx(vc, s, direct, YES); }]; }]];
@@ -2141,14 +2281,24 @@ static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void),
 }
 - (void)updateBar {
     if (![Mgr shared].jobs.count) { self.navigationItem.rightBarButtonItem = nil; return; }
-    NSString *t = self.selecting ? (self.sel.count ? [NSString stringWithFormat:@"%@ (%lu)", T(@"Delete"), (unsigned long)self.sel.count] : T(@"Done ")) : T(@"Select");
+    NSString *t = self.selecting ? (self.sel.count ? [NSString stringWithFormat:@"%@ (%lu)", L(@"Remove", @"شيل"), (unsigned long)self.sel.count] : T(@"Done ")) : T(@"Select");
     UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:t style:UIBarButtonItemStylePlain target:self action:@selector(barTapped)];
     b.tintColor = (self.selecting && self.sel.count) ? [UIColor systemRedColor] : Theme.accent;
-    self.navigationItem.rightBarButtonItem = b;
+    if (self.selecting) {
+        BOOL all = self.sel.count >= [Mgr shared].jobs.count;
+        UIBarButtonItem *sa = [[UIBarButtonItem alloc] initWithTitle:all ? L(@"Deselect all", @"إلغاء التحديد") : L(@"Select all", @"تحديد الكل") style:UIBarButtonItemStylePlain target:self action:@selector(selectAllTapped)];
+        sa.tintColor = Theme.accent;
+        self.navigationItem.rightBarButtonItems = @[ b, sa ];
+    } else self.navigationItem.rightBarButtonItems = @[ b ];
+}
+- (void)selectAllTapped {
+    if (self.sel.count >= [Mgr shared].jobs.count) [self.sel removeAllObjects];
+    else for (Job *j in [Mgr shared].jobs) [self.sel addObject:[NSValue valueWithNonretainedObject:j]];
+    [self updateBar]; [self.table reloadData];
 }
 - (void)barTapped {
     if (self.selecting && self.sel.count) {
-        for (NSValue *v in [self.sel copy]) [[Mgr shared] remove:v.nonretainedObjectValue deleteFile:YES];
+        for (NSValue *v in [self.sel copy]) { Job *dj = v.nonretainedObjectValue; [[Mgr shared] remove:dj deleteFile:dj.state != 2]; };
         [self.sel removeAllObjects]; self.selecting = NO;
     } else { self.selecting = !self.selecting; [self.sel removeAllObjects]; }
     [self updateBar]; [self.table reloadData];
@@ -2170,7 +2320,7 @@ static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void),
     if (j.state == 3 || j.state < 2 || j.state == 5) [a addObject:[UIAction actionWithTitle:L(@"Details", @"التفاصيل") image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *x) { [self showDetails:j]; }]];
     if (j.state >= 3) [a addObject:[UIAction actionWithTitle:T(@"Retry") image:[UIImage systemImageNamed:@"arrow.clockwise"] identifier:nil handler:^(UIAction *x) { [[Mgr shared] retry:j]; }]];
     else if (j.state < 2) [a addObject:[UIAction actionWithTitle:L(@"Restart", @"ابدأ من الأول") image:[UIImage systemImageNamed:@"arrow.clockwise"] identifier:nil handler:^(UIAction *x) { [[Mgr shared] restart:j]; }]];
-    UIAction *del = [UIAction actionWithTitle:T(j.state < 2 ? @"Cancel" : @"Delete") image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *x) { [[Mgr shared] remove:j deleteFile:YES]; }];
+    UIAction *del = [UIAction actionWithTitle:(j.state < 2 ? T(@"Cancel") : L(@"Remove from list", @"شيل من القايمة")) image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *x) { [[Mgr shared] remove:j deleteFile:j.state != 2]; }];
     del.attributes = UIMenuElementAttributesDestructive; [a addObject:del];
     return [UIMenu menuWithTitle:@"" children:a];
 }
@@ -2230,8 +2380,8 @@ static void StartLinkEx(UIViewController *vc, NSString *s, void (^direct)(void),
 }
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)t trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)ip {
     Job *j = [Mgr shared].jobs[ip.row];
-    UIContextualAction *d = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:T(j.state < 2 ? @"Cancel" : @"Delete") handler:^(UIContextualAction *a, UIView *v, void (^h)(BOOL)) {
-        [[Mgr shared] remove:j deleteFile:YES]; h(YES); }];
+    UIContextualAction *d = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:(j.state < 2 ? T(@"Cancel") : L(@"Remove from list", @"شيل من القايمة")) handler:^(UIContextualAction *a, UIView *v, void (^h)(BOOL)) {
+        [[Mgr shared] remove:j deleteFile:j.state != 2]; h(YES); }];
     return [UISwipeActionsConfiguration configurationWithActions:@[ d ]];
 }
 - (void)pullRefresh { [self.table reloadData]; [self reload]; EndPull(self.table); }
@@ -3123,7 +3273,15 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
         sb.accessibilityLabel = L(@"Sort", @"ترتيب"); sb.tintColor = Theme.accent;
         self.navigationItem.rightBarButtonItems = @[ tb, sb ]; return; }
     UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:t style:UIBarButtonItemStylePlain target:self action:@selector(barTapped)];
-    b.tintColor = self.sel.count ? [UIColor systemRedColor] : Theme.accent; self.navigationItem.rightBarButtonItem = b;
+    b.tintColor = self.sel.count ? [UIColor systemRedColor] : Theme.accent;
+    BOOL all = self.items.count && self.sel.count >= self.items.count;
+    UIBarButtonItem *sa = [[UIBarButtonItem alloc] initWithTitle:all ? L(@"Deselect all", @"إلغاء التحديد") : L(@"Select all", @"تحديد الكل") style:UIBarButtonItemStylePlain target:self action:@selector(selectAllTapped)];
+    sa.tintColor = Theme.accent;
+    self.navigationItem.rightBarButtonItems = @[ b, sa ];
+}
+- (void)selectAllTapped {
+    if (self.items.count && self.sel.count >= self.items.count) [self.sel removeAllObjects]; else [self.sel addObjectsFromArray:self.items];
+    [self updateBar]; [self.table reloadData];
 }
 - (void)toggleSelect { self.selecting = !self.selecting; [self.sel removeAllObjects]; [self updateBar]; [self.table reloadData]; }
 - (void)barTapped {
