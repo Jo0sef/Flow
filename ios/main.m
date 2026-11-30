@@ -342,6 +342,9 @@ static UIButton *GlassButton(NSString *title, id target, SEL sel) {
 @implementation BaseVC
 - (void)viewDidLoad {
     [super viewDidLoad];
+    // Pin the layout direction at creation: the appearance proxy can apply a beat late,
+    // which left the first draw of a fresh list in English direction until a refresh.
+    self.view.semanticContentAttribute = IsAr() ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
     self.view.backgroundColor = IsLightMode() ? [UIColor colorWithRed:0.93 green:0.95 blue:1 alpha:1] : (IsBlackMode() ? UIColor.blackColor : [UIColor colorWithRed:0.02 green:0.03 blue:0.09 alpha:1]);
     AuroraView *au = [[AuroraView alloc] initWithFrame:self.view.bounds]; au.tag = 7001; [self.view insertSubview:au atIndex:0];
 }
@@ -765,6 +768,31 @@ static void SaveCoverSidecar(NSString *path, NSData *jpg) { if (jpg.length && pa
     if (self.bgTask != UIBackgroundTaskInvalid && self.bgTask != 0) { [UIApplication.sharedApplication endBackgroundTask:self.bgTask]; self.bgTask = UIBackgroundTaskInvalid; }
     dispatch_async(dispatch_get_main_queue(), ^{ [self.timer invalidate]; self.timer = nil; });
 }
+// True length of a fragmented MP4 from its own movie header. AVFoundation over-reports the
+// length of YouTube's audio-only fMP4 files (about double, played as a silent tail), while
+// the mvhd value in the file is correct - so trust the bytes, not the parsed asset.
+static double MvhdDuration(NSString *path) {
+    NSFileHandle *h = [NSFileHandle fileHandleForReadingAtPath:path];
+    NSData *d = [h readDataOfLength:262144]; [h closeFile];
+    const uint8_t *b = d.bytes; NSUInteger n = d.length;
+    for (NSUInteger i = 0; i + 36 <= n; i++) {
+        if (memcmp(b + i, "mvhd", 4) != 0) continue;
+        uint32_t ts, dur;
+        if (b[i + 4] == 1) {
+            uint64_t d64; memcpy(&ts, b + i + 24, 4); memcpy(&d64, b + i + 28, 8);
+            ts = CFSwapInt32BigToHost(ts); d64 = CFSwapInt64BigToHost(d64);
+            if (d64 > UINT32_MAX) continue; dur = (uint32_t)d64;
+        } else {
+            memcpy(&ts, b + i + 16, 4); memcpy(&dur, b + i + 20, 4);
+            ts = CFSwapInt32BigToHost(ts); dur = CFSwapInt32BigToHost(dur);
+        }
+        if (ts < 1000 || ts > 100000) continue;
+        double s = (double)dur / ts;
+        if (s < 1 || s > 86400) continue;
+        return s;
+    }
+    return 0;
+}
 static NSString *StepText(int mode) {
     switch (mode) {
         case 0: return L(@"Step 1/5: normal request", @"خطوة 1/5: طلب عادي");
@@ -845,8 +873,12 @@ static BOOL IsGV(NSString *u) { return [[NSURL URLWithString:u ?: @""].host hasS
     AVMutableComposition *comp = [AVMutableComposition composition];
     AVAssetTrack *vt = [va tracksWithMediaType:AVMediaTypeVideo].firstObject, *at = [aa tracksWithMediaType:AVMediaTypeAudio].firstObject;
     NSError *err = nil;
-    if (vt) { AVMutableCompositionTrack *c = [comp addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid]; [c insertTimeRange:CMTimeRangeMake(kCMTimeZero, va.duration) ofTrack:vt atTime:kCMTimeZero error:&err]; c.preferredTransform = vt.preferredTransform; }
-    if (at && !err) { AVMutableCompositionTrack *c = [comp addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid]; [c insertTimeRange:CMTimeRangeMake(kCMTimeZero, CMTimeMinimum(aa.duration, va.duration)) ofTrack:at atTime:kCMTimeZero error:&err]; }
+    // Use each track's own media range, not the container duration: a stream whose metadata
+    // over-reports its length would otherwise pad the merged file with a black, silent tail.
+    CMTimeRange vtr = vt ? vt.timeRange : kCMTimeRangeInvalid;
+    if (vt && (!CMTIMERANGE_IS_VALID(vtr) || CMTimeCompare(vtr.duration, kCMTimeZero) <= 0)) vtr = CMTimeRangeMake(kCMTimeZero, va.duration);
+    if (vt) { AVMutableCompositionTrack *c = [comp addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid]; [c insertTimeRange:vtr ofTrack:vt atTime:kCMTimeZero error:&err]; c.preferredTransform = vt.preferredTransform; }
+    if (at && !err) { CMTimeRange atr = at.timeRange; if (!CMTIMERANGE_IS_VALID(atr) || CMTimeCompare(atr.duration, kCMTimeZero) <= 0) atr = CMTimeRangeMake(kCMTimeZero, aa.duration); AVMutableCompositionTrack *c = [comp addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid]; [c insertTimeRange:CMTimeRangeMake(atr.start, CMTimeMinimum(atr.duration, vtr.duration)) ofTrack:at atTime:kCMTimeZero error:&err]; }
     AVAssetExportSession *ex = (!vt || !at || err) ? nil : [[AVAssetExportSession alloc] initWithAsset:comp presetName:AVAssetExportPresetPassthrough];
     if (!ex) { [self mergeFallback:p]; return; }
     ex.outputURL = [NSURL fileURLWithPath:out]; ex.outputFileType = AVFileTypeMPEG4; ex.shouldOptimizeForNetworkUse = YES;
@@ -959,6 +991,19 @@ static BOOL IsGV(NSString *u) { return [[NSURL URLWithString:u ?: @""].host hasS
 - (void)finish:(Job *)j {
     if (j.state >= 2) return;
     if (j.extractAudio && !j.hidden && j.state == 1) { [self extractAudioFor:j]; return; }
+    // Audio-only YouTube files come down as fMP4 whose length AVFoundation reads at about
+    // double (the song, then a silent tail). When the asset's length disagrees with the
+    // file's own movie header, re-wrap the real span into a plain m4a.
+    if (!j.hidden && !j.vJob && j.state == 1 && [j.path.pathExtension.lowercaseString isEqualToString:@"m4a"]) {
+        [self closeFile:j];
+        double real = MvhdDuration(j.path);
+        if (real > 0) {
+            AVURLAsset *as = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:j.path] options:nil];
+            AVAssetTrack *t = [as tracksWithMediaType:AVMediaTypeAudio].firstObject;
+            double av = t ? CMTimeGetSeconds(t.timeRange.duration) : 0;
+            if (isfinite(av) && av > real + 3.0) { [self remuxAudioFor:j trimTo:real]; return; }
+        }
+    }
     [self closeFile:j]; j.state = 2; j.speed = 0; if (!j.ranged) j.total = j.got;
     j.date = [NSDate date];
     if (!j.hidden) [self persist];
@@ -973,12 +1018,37 @@ static BOOL IsGV(NSString *u) { return [[NSURL URLWithString:u ?: @""].host hasS
     AVAssetExportSession *ex = [[AVAssetExportSession alloc] initWithAsset:as presetName:AVAssetExportPresetAppleM4A];
     if (!ex) { j.state = 2; j.note = L(@"Could not extract audio, saved as video", @"معرفتش أطلّع الصوت، اتحفظ فيديو"); [self persist]; [self notify]; [self endBackgroundIfIdle]; return; }
     ex.outputURL = [NSURL fileURLWithPath:dst]; ex.outputFileType = AVFileTypeAppleM4A;
+    AVAssetTrack *xat = [as tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    if (xat && CMTIMERANGE_IS_VALID(xat.timeRange) && CMTimeCompare(xat.timeRange.duration, kCMTimeZero) > 0) ex.timeRange = xat.timeRange;
     if (cover.length) { AVMutableMetadataItem *mi = [AVMutableMetadataItem new]; mi.identifier = AVMetadataIdentifieriTunesMetadataCoverArt; mi.dataType = (NSString *)kCMMetadataBaseDataType_JPEG; mi.value = cover; ex.metadata = @[ mi ]; }
     [ex exportAsynchronouslyWithCompletionHandler:^{ dispatch_async(dispatch_get_main_queue(), ^{
         if (ex.status == AVAssetExportSessionStatusCompleted) {
             [NSFileManager.defaultManager removeItemAtPath:src error:nil];
             j.path = dst; j.name = dst.lastPathComponent; j.total = j.got = SizeOf(dst); SaveCoverSidecar(dst, cover);
         } else { [NSFileManager.defaultManager removeItemAtPath:dst error:nil]; j.note = L(@"Could not extract audio, saved as video", @"معرفتش أطلّع الصوت، اتحفظ فيديو"); j.total = j.got = SizeOf(src); }
+        j.state = 2; j.date = [NSDate date]; [self persist]; [self notify]; [self endBackgroundIfIdle];
+    }); }];
+    });
+}
+// Re-wraps an audio-only file whose length AVFoundation over-reads: export just the real
+// span (per the file's own movie header) so playback shows and plays the true duration.
+// Exports beside the original and moves the result over it, keeping the file name.
+- (void)remuxAudioFor:(Job *)j trimTo:(double)secs {
+    [self closeFile:j]; j.state = 5; j.speed = 0; [self notify];
+    FetchCover(j.thumbURL, ^(NSData *cover) {
+    NSString *src = j.path; NSString *dst = UniquePath(src.stringByDeletingLastPathComponent, [src.lastPathComponent stringByAppendingString:@".fix.m4a"]);
+    AVURLAsset *as = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:src] options:nil];
+    AVAssetExportSession *ex = [[AVAssetExportSession alloc] initWithAsset:as presetName:AVAssetExportPresetAppleM4A];
+    if (!ex) { j.state = 2; [self persist]; [self notify]; [self endBackgroundIfIdle]; return; }
+    ex.outputURL = [NSURL fileURLWithPath:dst]; ex.outputFileType = AVFileTypeAppleM4A;
+    ex.timeRange = CMTimeRangeMake(kCMTimeZero, CMTimeMakeWithSeconds(secs, 600));
+    if (cover.length) { AVMutableMetadataItem *mi = [AVMutableMetadataItem new]; mi.identifier = AVMetadataIdentifieriTunesMetadataCoverArt; mi.dataType = (NSString *)kCMMetadataBaseDataType_JPEG; mi.value = cover; ex.metadata = @[ mi ]; }
+    [ex exportAsynchronouslyWithCompletionHandler:^{ dispatch_async(dispatch_get_main_queue(), ^{
+        if (ex.status == AVAssetExportSessionStatusCompleted) {
+            [NSFileManager.defaultManager removeItemAtPath:src error:nil];
+            [NSFileManager.defaultManager moveItemAtPath:dst toPath:src error:nil];
+            j.total = j.got = SizeOf(src); SaveCoverSidecar(src, cover);
+        } else { [NSFileManager.defaultManager removeItemAtPath:dst error:nil]; j.note = L(@"Could not repack the audio, kept the original file", @"معرفتش أظبط ملف الصوت، سيبته زي ما هو"); j.total = j.got = SizeOf(src); }
         j.state = 2; j.date = [NSDate date]; [self persist]; [self notify]; [self endBackgroundIfIdle];
     }); }];
     });
@@ -1075,13 +1145,24 @@ static BOOL IsGV(NSString *u) { return [[NSURL URLWithString:u ?: @""].host hasS
         [self fail:j msg:msg]; return;
     }
     if (m[1] != NSNull.null && !j.ranged) { h(NSURLSessionResponseCancel); return; }
-    if (m[1] != NSNull.null && c != 206 && !(j.mode == 2 && c == 200)) {
-        // server ignored the range request: restart as one plain download
-        h(NSURLSessionResponseCancel);
-        j.ranged = NO; [self stopTasks:j]; j.parts = nil; j.got = 0; j.lastGot = 0; ftruncate(j.fd, 0);
-        NSURLSessionDataTask *nt = [self.session dataTaskWithRequest:[self req:j method:@"GET"]];
-        j.single = nt; self.owner[@(nt.taskIdentifier)] = j; self.map[@(nt.taskIdentifier)] = @[ j, [NSNull null] ]; [nt resume];
-        return;
+    if (m[1] != NSNull.null) {
+        Part *p = m[1];
+        int64_t room = p.end - (p.start + p.done) + 1;
+        // Accept a real partial response (206), or a range-in-link answer (mode 2) that is 200 but
+        // genuinely holds just this part. A 200 carrying the whole file means the range was ignored.
+        BOOL okPart = (c == 206) || (j.mode == 2 && c == 200 && r.expectedContentLength > 0 && r.expectedContentLength <= room);
+        if (!okPart) {
+            // server ignored the range request: restart as one plain download
+            h(NSURLSessionResponseCancel);
+            [self logLine:j fmt:[NSString stringWithFormat:@"mode %d part answered HTTP %ld (length %lld, room %lld): one plain download", j.mode, (long)c, r.expectedContentLength, room]];
+            j.ranged = NO; [self stopTasks:j];
+            // drop every queued callback for this job, so late part data cannot write into the plain file
+            for (NSNumber *k in [self.map allKeys]) if ([self.map[k] firstObject] == j) [self.map removeObjectForKey:k];
+            j.parts = nil; j.got = 0; j.lastGot = 0; ftruncate(j.fd, 0);
+            NSURLSessionDataTask *nt = [self.session dataTaskWithRequest:[self req:j method:@"GET"]];
+            j.single = nt; self.owner[@(nt.taskIdentifier)] = j; self.map[@(nt.taskIdentifier)] = @[ j, [NSNull null] ]; [nt resume];
+            return;
+        }
     }
     if (m[1] == NSNull.null && j.total == 0 && r.expectedContentLength > 0) j.total = r.expectedContentLength;
     h(NSURLSessionResponseAllow);
@@ -1101,7 +1182,15 @@ static BOOL IsGV(NSString *u) { return [[NSURL URLWithString:u ?: @""].host hasS
     Part *p = m[1] == NSNull.null ? nil : m[1];
     [d enumerateByteRangesUsingBlock:^(const void *bytes, NSRange range, BOOL *stop) {
         int64_t off = p ? p.start + p.done : j.got;
-        ssize_t w = pwrite(j.fd, bytes, range.length, off);
+        int64_t len = (int64_t)range.length;
+        if (p) {
+            // Never write past this part's range: a server that answers a ranged request with the
+            // whole file (200 instead of 206) would otherwise smear duplicate data over later parts.
+            int64_t room = p.end - off + 1;
+            if (room <= 0) { *stop = YES; return; }
+            if (len > room) len = room;
+        }
+        ssize_t w = pwrite(j.fd, bytes, len, off);
         if (w < 0) { *stop = YES; return; }
         if (p) p.done += w;
         j.got += w;
@@ -1419,11 +1508,17 @@ static void Share(UIViewController *vc, NSString *path) {
 - (instancetype)initWithStyle:(UITableViewCellStyle)st reuseIdentifier:(NSString *)rid {
     if ((self = [super initWithStyle:st reuseIdentifier:rid])) {
         self.backgroundColor = UIColor.clearColor; self.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISemanticContentAttribute sca = IsAr() ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+        self.semanticContentAttribute = sca; self.contentView.semanticContentAttribute = sca;
         self.card = [GlassView new]; self.card.translatesAutoresizingMaskIntoConstraints = NO; self.card.radius = 24; [self.contentView addSubview:self.card];
         Pin(self.card, self.contentView, UIEdgeInsetsMake(6, 16, 6, 16));
         self.ring = [RingView new]; self.ring.translatesAutoresizingMaskIntoConstraints = NO;
         self.title = Label(@"", 16, UIFontWeightBold, nil); self.title.lineBreakMode = NSLineBreakByTruncatingMiddle;
         self.sub = Label(@"", 13, UIFontWeightMedium, UIColor.secondaryLabelColor);
+        // The app ships no Arabic localization, so natural text alignment resolves LEFT even under
+        // a forced RTL semantic: folder names stuck to the wrong side. Pin the alignment instead.
+        NSTextAlignment ta = IsAr() ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        self.title.textAlignment = ta; self.sub.textAlignment = ta;
         self.pill = Label(@"", 11, UIFontWeightBold, UIColor.whiteColor); self.pill.textAlignment = NSTextAlignmentCenter;
         self.pill.layer.cornerRadius = 10; self.pill.clipsToBounds = YES;
         self.meta = [[UIStackView alloc] initWithArrangedSubviews:@[ self.pill, self.sub ]]; self.meta.spacing = 8; self.meta.alignment = UIStackViewAlignmentCenter; self.meta.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3159,6 +3254,8 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     self.title = root ? @"My Files" : self.dir.lastPathComponent;
     self.navigationItem.largeTitleDisplayMode = root ? UINavigationItemLargeTitleDisplayModeAlways : UINavigationItemLargeTitleDisplayModeNever;
     self.table = MakeTable(self); [self.view addSubview:self.table];
+    UISemanticContentAttribute sca = IsAr() ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+    self.table.semanticContentAttribute = sca;
     AddPull(self.table, self);
     UILayoutGuide *g = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[ [self.table.topAnchor constraintEqualToAnchor:g.topAnchor], [self.table.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
@@ -3178,6 +3275,7 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     [self.seg setTitleTextAttributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold] } forState:UIControlStateNormal];
     self.seg.translatesAutoresizingMaskIntoConstraints = NO;
     [self.header addSubview:self.search]; [self.header addSubview:self.seg];
+    self.header.semanticContentAttribute = sca; self.search.semanticContentAttribute = sca; self.seg.semanticContentAttribute = sca;
     [NSLayoutConstraint activateConstraints:@[
         [self.search.topAnchor constraintEqualToAnchor:q.bottomAnchor constant:14], [self.search.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor constant:8], [self.search.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor constant:-8], [self.search.heightAnchor constraintEqualToConstant:52],
         [self.seg.topAnchor constraintEqualToAnchor:self.search.bottomAnchor constant:6], [self.seg.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor constant:16], [self.seg.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor constant:-16], [self.seg.heightAnchor constraintEqualToConstant:34] ]];
@@ -3781,7 +3879,7 @@ static void MaybeSupportPrompt(void) {
     if (![UD() stringForKey:@"supportDay"]) { [UD() setObject:today forKey:@"supportDay"]; return; } // first launch: stay quiet
     UIViewController *host = TopVC(); if (!host || host.presentedViewController || [host isKindOfClass:UIAlertController.class]) return;
     [UD() setObject:today forKey:@"supportDay"];
-    BOOL ar = IsAr();
+    BOOL ar = YES; // the support note is always Arabic, whatever the app language (user's choice)
     NSString *msg = ar ? @"\u200FFlow مجاني، وتعبت فيه عشان يفيدك ❤\n\u200Fلو عجبك وحابب تدعمني، تقدر تدعمني على إنستا باي أو اتصالات كاش.\n\u200Fشكرا لاستخدامك Flow."
                        : @"Flow is free, and I put a lot of work into it so it is useful to you ❤\nIf you like it and want to support me, you can on InstaPay or Etisalat Cash.\nThanks for using Flow.";
     UIAlertController *al = [UIAlertController alertControllerWithTitle:ar ? @"\u200Fادعم Flow" : @"Support Flow" message:nil preferredStyle:UIAlertControllerStyleAlert];

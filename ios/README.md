@@ -1,6 +1,6 @@
 # Flow iOS (source)
 
-Flow for iPhone, version 1.0.42 (build 49). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
+Flow for iPhone, version 1.0.45 (build 52). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
 
 Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 features were re-implemented and checked against the published binary by comparing the Objective-C method list and string literals. It is a faithful rebuild, not byte-identical.
 
@@ -19,10 +19,16 @@ Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 
 - Instagram fix (extractors v15), URL cleanup (backslashes, `&amp;`)
 - Crash fix when a download finished (the finish block freed itself while running)
 
+## Added after 1.0.42 (1.0.43 to 1.0.45)
+- Audio-only songs no longer show about double the real duration with a silent tail: after the download the app re-wraps the m4a to its true length, read from the file's own movie header (iOS over-reads the length of YouTube's audio stream format)
+- Downloads validate the server's range responses and clip part writes to their own range, so a server that ignores ranges can no longer corrupt files; merging and audio extraction use each track's real media range
+- Arabic: file rows no longer draw left-to-right on first show; the title and subtitle labels are pinned to the right in Arabic
+- The support message is always written in Arabic
+
 ## Build
 See `build.sh` (unsigned ipa, needs clang, lld and an iPhoneOS SDK). `assets/` is copied into the app bundle (icons, `extractors.js`, QR image).
 
 ## Status
-Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.42 (playlists, Mix, select all, downloads). Unsigned ipa, sideload it.
+Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.44 (playlists, Mix, select all, downloads, rotation, RTL rows); 1.0.45 adds the audio re-wrap. Unsigned ipa, sideload it.
 
 No keys or secrets belong in this repo.
