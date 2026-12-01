@@ -76,3 +76,8 @@ Source is in [`ios/`](ios): the iPhone app as of 1.0.45 (single `main.m`, `Info.
 ## Disclaimer
 
 Flow is for personal use only. You are responsible for following the terms of the sites you use and for respecting copyright. Download only public content that you own or have permission to download. Flow does not bypass logins, paywalls or DRM, and it is not affiliated with YouTube, TikTok, Facebook, Instagram, X or any other site.
+
+## Follow
+
+- [Facebook](https://www.facebook.com/jo0seff)
+- [Instagram](https://www.instagram.com/jo0sef)
