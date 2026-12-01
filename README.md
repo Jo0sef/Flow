@@ -80,4 +80,4 @@ Flow is for personal use only. You are responsible for following the terms of th
 ## Follow
 
 - [Facebook](https://www.facebook.com/jo0seff)
-- [Instagram](https://www.instagram.com/jo0sef)
+- [Instagram](https://www.instagram.com/jo0seff)
