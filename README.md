@@ -1,5 +1,7 @@
 # Flow
 
+**Flow by Jo0sef.** This project is not affiliated with Flow-Tube, Google Flow, or any other app or product named Flow.
+
 Flow is a free media and file downloader for iPhone (iOS 15+) and Android (4.4+), made for personal use. Paste a link, pick a quality, and the file lands in a built-in file manager with a player.
 
 <p align="center">
