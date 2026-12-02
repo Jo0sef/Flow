@@ -1,6 +1,6 @@
 # Flow
 
-Flow is a free media and file downloader for iPhone (iOS 15+), made for personal use. Paste a link, pick a quality, and the file lands in a built-in file manager with a player.
+Flow is a free media and file downloader for iPhone (iOS 15+) and Android (4.4+), made for personal use. Paste a link, pick a quality, and the file lands in a built-in file manager with a player.
 
 <p align="center">
   <img src="screenshots/01-add.jpg" width="220" alt="Add tab">
@@ -76,3 +76,8 @@ Source is in [`ios/`](ios): the iPhone app as of 1.0.47 (single `main.m`, `Info.
 ## Disclaimer
 
 Flow is for personal use only. You are responsible for following the terms of the sites you use and for respecting copyright. Download only public content that you own or have permission to download. Flow does not bypass logins, paywalls or DRM, and it is not affiliated with YouTube, TikTok, Facebook, Instagram, X or any other site.
+
+## Follow
+
+- [Facebook](https://www.facebook.com/jo0seff)
+- [Instagram](https://www.instagram.com/jo0seff)
