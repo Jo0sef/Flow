@@ -18,6 +18,7 @@
 #import <objc/message.h>
 #import <Foundation/Foundation.h>
 #include <fcntl.h>
+#include "lame/lame.h"
 #include <unistd.h>
 #include <sys/time.h>
 
@@ -877,6 +878,12 @@ static BOOL IsGV(NSString *u) { return [[NSURL URLWithString:u ?: @""].host hasS
     // over-reports its length would otherwise pad the merged file with a black, silent tail.
     CMTimeRange vtr = vt ? vt.timeRange : kCMTimeRangeInvalid;
     if (vt && (!CMTIMERANGE_IS_VALID(vtr) || CMTimeCompare(vtr.duration, kCMTimeZero) <= 0)) vtr = CMTimeRangeMake(kCMTimeZero, va.duration);
+    // AVFoundation walks the fragments of YouTube DASH fMP4 and can read exactly 2x the real length
+    // (same bug as the audio-only case). The file's own movie header (mvhd) is the real length:
+    // clamp the video range to it, and the audio clamp below follows the video range.
+    double realV = vt ? MvhdDuration(p.vJob.path) : 0, realA = at ? MvhdDuration(p.aJob.path) : 0, real = 0;
+    if (realV > 1) real = realV; if (realA > 1 && (real == 0 || realA < real)) real = realA;
+    if (vt && real > 1 && CMTimeGetSeconds(vtr.duration) > real + 3) vtr = CMTimeRangeMake(vtr.start, CMTimeMakeWithSeconds(real, 600));
     if (vt) { AVMutableCompositionTrack *c = [comp addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid]; [c insertTimeRange:vtr ofTrack:vt atTime:kCMTimeZero error:&err]; c.preferredTransform = vt.preferredTransform; }
     if (at && !err) { CMTimeRange atr = at.timeRange; if (!CMTIMERANGE_IS_VALID(atr) || CMTimeCompare(atr.duration, kCMTimeZero) <= 0) atr = CMTimeRangeMake(kCMTimeZero, aa.duration); AVMutableCompositionTrack *c = [comp addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid]; [c insertTimeRange:CMTimeRangeMake(atr.start, CMTimeMinimum(atr.duration, vtr.duration)) ofTrack:at atTime:kCMTimeZero error:&err]; }
     AVAssetExportSession *ex = (!vt || !at || err) ? nil : [[AVAssetExportSession alloc] initWithAsset:comp presetName:AVAssetExportPresetPassthrough];
@@ -1613,7 +1620,59 @@ static void ExportAsset(AVAsset *asset, NSString *preset, AVFileType type, CMTim
         });
     }];
 }
-// kind: 0 mp4 720p, 1 mp4 1080p, 2 m4a audio, 3 compress (medium)
+// Audio-only export as MP3: AVAssetReader decodes to 44.1kHz stereo PCM, LAME encodes (no native MP3 encoder in AVFoundation).
+static void ToolConvertMP3(UIViewController *vc, NSString *path) {
+    NSString *base = path.lastPathComponent.stringByDeletingPathExtension;
+    NSString *out = UniquePath(ToolsOutDir(), [base stringByAppendingPathExtension:@"mp3"]);
+    Busy *b = [Busy show:vc text:L(@"Converting\u2026", @"\u0628\u062d\u0648\u0651\u0644\u2026")];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *err = nil;
+        @autoreleasepool {
+            AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
+            AVAssetTrack *tr = [[a tracksWithMediaType:AVMediaTypeAudio] firstObject];
+            if (!tr) err = L(@"This file has no audio", @"\u0627\u0644\u0645\u0644\u0641 \u062f\u0647 \u0645\u0641\u064a\u0647\u0648\u0634 \u0635\u0648\u062a");
+            else {
+                NSDictionary *set = @{ AVFormatIDKey: @(kAudioFormatLinearPCM), AVLinearPCMBitDepthKey: @16, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsFloatKey: @NO, AVLinearPCMIsNonInterleaved: @NO, AVSampleRateKey: @44100, AVNumberOfChannelsKey: @2 };
+                AVAssetReader *rd = [[AVAssetReader alloc] initWithAsset:a error:nil];
+                AVAssetReaderTrackOutput *ro = tr ? [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:tr outputSettings:set] : nil;
+                if (!rd || !ro || ![rd canAddOutput:ro]) err = L(@"Could not read this file", @"\u0645\u0642\u062f\u0631\u062a\u0634 \u0623\u0642\u0631\u0623 \u0627\u0644\u0645\u0644\u0641 \u062f\u0647");
+                else {
+                    [rd addOutput:ro];
+                    [rd startReading];
+                    [NSFileManager.defaultManager removeItemAtPath:out error:nil];
+                    FILE *f = fopen(out.fileSystemRepresentation, "w+b");
+                    lame_t g = lame_init();
+                    lame_set_in_samplerate(g, 44100); lame_set_num_channels(g, 2);
+                    lame_set_VBR(g, vbr_default); lame_set_VBR_q(g, 4); lame_set_quality(g, 4);
+                    lame_init_params(g);
+                    unsigned char *mp3 = malloc((size_t)(1.25 * 8192) + 7200);
+                    while (rd.status == AVAssetReaderStatusReading) {
+                        CMSampleBufferRef sb = [ro copyNextSampleBuffer];
+                        if (!sb) break;
+                        CMBlockBufferRef bb = CMSampleBufferGetDataBuffer(sb);
+                        size_t len = bb ? CMBlockBufferGetDataLength(bb) : 0;
+                        if (len) {
+                            char *raw = malloc(len);
+                            CMBlockBufferCopyDataBytes(bb, 0, len, raw);
+                            int frames = (int)(len / 4); // 16-bit stereo interleaved
+                            int n = lame_encode_buffer_interleaved(g, (short *)raw, frames, mp3, (int)((1.25 * 8192) + 7200));
+                            if (n > 0) fwrite(mp3, 1, n, f);
+                            free(raw);
+                        }
+                        CFRelease(sb);
+                    }
+                    int n = lame_encode_flush(g, mp3, (int)((1.25 * 8192) + 7200));
+                    if (n > 0) fwrite(mp3, 1, n, f);
+                    lame_mp3_tags_fid(g, f); // writes the Xing header so duration/seek are right
+                    fclose(f); free(mp3); lame_close(g);
+                    if (rd.status == AVAssetReaderStatusFailed) { err = rd.error.localizedDescription ?: L(@"Could not read this file", @"\u0645\u0642\u062f\u0631\u062a\u0634 \u0623\u0642\u0631\u0623 \u0627\u0644\u0645\u0644\u0641 \u062f\u0647"); [NSFileManager.defaultManager removeItemAtPath:out error:nil]; }
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ [b hide]; ToolDone(vc, err ? nil : out, err); });
+    });
+}
+// kind: 0 mp4 720p, 1 mp4 1080p, 3 compress (medium)
 static void ToolConvert(UIViewController *vc, NSString *path, int mode) {
     AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
     NSString *base = path.lastPathComponent.stringByDeletingPathExtension;
@@ -1820,19 +1879,28 @@ static void PickPhoto(UIViewController *vc, BOOL files, void (^onImage)(UIImage 
     [vc presentViewController:p animated:YES completion:nil];
 }
 
-// Tools menu
-static void ConvertMenu(UIViewController *vc, NSString *path) {
-    int k = KindOf(path);
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Convert", @"تحويل") message:path.lastPathComponent preferredStyle:UIAlertControllerStyleActionSheet];
-    if (k == 2) {
-        [a addAction:[UIAlertAction actionWithTitle:L(@"MP4 video 720p", @"فيديو MP4 بجودة 720p") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { ToolConvert(vc, path, 0); }]];
-        [a addAction:[UIAlertAction actionWithTitle:L(@"MP4 video 1080p", @"فيديو MP4 بجودة 1080p") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { ToolConvert(vc, path, 1); }]];
-    }
-    [a addAction:[UIAlertAction actionWithTitle:L(@"Audio only (M4A)", @"صوت بس (M4A)") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { ToolConvert(vc, path, 2); }]];
-    [a addAction:[UIAlertAction actionWithTitle:T(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-    a.popoverPresentationController.sourceView = vc.view; a.popoverPresentationController.sourceRect = CGRectMake(vc.view.bounds.size.width / 2, vc.view.bounds.size.height - 40, 1, 1);
-    [vc presentViewController:a animated:YES completion:nil];
+// System Files picker helper (Tools pick any file on the device, not only My Files)
+@interface DocPick : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic, copy) void (^onPath)(NSString *path);
+@end
+@implementation DocPick
+- (void)documentPicker:(UIDocumentPickerViewController *)c didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *u = urls.firstObject; if (!u) return;
+    NSString *dir = [TempRoot() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *dst = [dir stringByAppendingPathComponent:u.lastPathComponent];
+    NSError *e = nil;
+    if ([NSFileManager.defaultManager copyItemAtURL:u toURL:[NSURL fileURLWithPath:dst] error:&e] && self.onPath) self.onPath(dst);
 }
+@end
+static DocPick *gDocPick;
+static void PickDoc(UIViewController *vc, NSArray<UTType *> *types, void (^onPath)(NSString *)) {
+    UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
+    gDocPick = [DocPick new]; gDocPick.onPath = onPath; p.delegate = gDocPick;
+    [vc presentViewController:p animated:YES completion:nil];
+}
+
+// Convert is video-to-MP3 only (user decision): pick a file, get an MP3.
 static void RemoveBGPath(UIViewController *vc, NSString *path) {
     UIImage *i = [UIImage imageWithContentsOfFile:path];
     if (!i) { Alert(vc, @"Could not complete that.", nil); return; }
@@ -1844,7 +1912,7 @@ static void RemoveBGPath(UIViewController *vc, NSString *path) {
 @end
 @implementation ToolsVC
 - (NSArray *)rows {
-    return @[ @[ @"arrow.triangle.2.circlepath", L(@"Convert", @"تحويل"), L(@"Video to MP4 or audio (M4A)", @"فيديو لـ MP4 أو صوت (M4A)"), @0 ],
+    return @[ @[ @"arrow.triangle.2.circlepath", L(@"Convert", @"تحويل"), L(@"Video to MP3 audio", @"فيديو لصوت MP3"), @0 ],
               @[ @"bell.fill", L(@"Ringtone", @"نغمة رنين"), L(@"Cut 30 seconds and make a .m4r file", @"قص 30 ثانية واعمل ملف .m4r"), @1 ],
               @[ @"person.crop.circle.badge.minus", L(@"Remove background (people)", @"إزالة الخلفية (أشخاص)"), L(@"Keeps people only. Objects and animals are not supported.", @"بيسيب الأشخاص بس. الأشياء والحيوانات مش مدعومة."), @2 ] ];
 }
@@ -1867,12 +1935,12 @@ static void RemoveBGPath(UIViewController *vc, NSString *path) {
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
     NSInteger rw = ip.row;
-    if (rw == 0) { PickFile(self, @[ @2, @3 ], ^(NSString *p) { ConvertMenu(self, p); }); }
-    else if (rw == 1) { PickFile(self, @[ @2, @3 ], ^(NSString *p) { OpenRingtone(self, p); }); }
+    if (rw == 0) { PickDoc(self, @[ UTTypeMovie, UTTypeAudio ], ^(NSString *p) { ToolConvertMP3(self, p); }); }
+    else if (rw == 1) { PickDoc(self, @[ UTTypeMovie, UTTypeAudio ], ^(NSString *p) { OpenRingtone(self, p); }); }
     else {
             UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
             [a addAction:[UIAlertAction actionWithTitle:T(@"From Photos") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { PickPhoto(self, NO, ^(UIImage *i, NSString *n) { ToolRemoveBG(self, i, n); }, nil); }]];
-            [a addAction:[UIAlertAction actionWithTitle:L(@"From My Files", @"من ملفاتي") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { PickFile(self, @[ @1 ], ^(NSString *p) { RemoveBGPath(self, p); }); }]];
+            [a addAction:[UIAlertAction actionWithTitle:L(@"From Files", @"من الملفات") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { PickDoc(self, @[ UTTypeImage ], ^(NSString *p) { RemoveBGPath(self, p); }); }]];
             [a addAction:[UIAlertAction actionWithTitle:T(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
             a.popoverPresentationController.sourceView = self.view; a.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height - 40, 1, 1);
             [self presentViewController:a animated:YES completion:nil]; }
@@ -3494,7 +3562,7 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     if (k == 2 || k == 1) [rows addObject:@[ @"rectangle.compress.vertical", L(@"Compress", @"ضغط"), ^{ [self compress:p]; } ]];
     [rows addObject:@[ @"info.circle", L(@"Info", @"معلومات"), ^{ [self info:p]; } ]];
     if (media) [rows addObject:@[ @"bell.badge", L(@"Convert to ringtone", @"تحويل لنغمة رنين"), ^{ OpenRingtone(self, p); } ]];
-    if (media) [rows addObject:@[ @"arrow.triangle.2.circlepath", L(@"Convert…", @"تحويل…"), ^{ ConvertMenu(self, p); } ]];
+    if (media) [rows addObject:@[ @"arrow.triangle.2.circlepath", L(@"Convert to MP3", @"تحويل لـ MP3"), ^{ ToolConvertMP3(self, p); } ]];
     if (k == 1) [rows addObject:@[ @"person.crop.circle.badge.minus", L(@"Remove background (people)", @"إزالة الخلفية (أشخاص)"), ^{ RemoveBGPath(self, p); } ]];
     if (k == 1 || k == 2) [rows addObject:@[ @"photo.on.rectangle.angled", L(@"Save to Photos", @"حفظ في الصور"), ^{ [self saveToPhotos:p]; } ]];
     if (!folder) [rows addObject:@[ @"photo.badge.plus", L(@"Change thumbnail", @"تغيير الصورة المصغرة"), ^{ [self changeThumb:p]; } ]];

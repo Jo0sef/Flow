@@ -3967,7 +3967,7 @@
 
     cmpl-float v1, v0, v1
 
-    if-gtz v1, :goto_1
+    if-gtz v1, :cond_0
 
     const/4 v5, 0x4
 
@@ -3975,7 +3975,7 @@
 
     cmpl-float v1, v0, v1
 
-    if-gtz v1, :goto_1
+    if-gtz v1, :cond_0
 
     const/4 v5, 0x3
 
@@ -3983,7 +3983,7 @@
 
     cmpl-float v1, v0, v1
 
-    if-gtz v1, :goto_1
+    if-gtz v1, :cond_0
 
     const/4 v5, 0x2
 
@@ -3991,7 +3991,7 @@
 
     cmpl-float v1, v0, v1
 
-    if-gtz v1, :goto_1
+    if-gtz v1, :cond_0
 
     const/4 v5, 0x1
 
@@ -3999,11 +3999,11 @@
 
     cmpl-float v1, v0, v1
 
-    if-gtz v1, :goto_1
+    if-gtz v1, :cond_0
 
     const/4 v5, 0x0
 
-    :goto_1
+    :cond_0
     const-string v0, "Default speed"
 
     const-string v1, "\u0627\u0644\u0633\u0631\u0639\u0629 \u0627\u0644\u0627\u0641\u062a\u0631\u0627\u0636\u064a\u0629"
@@ -4052,7 +4052,6 @@
     const-string v1, "2x"
 
     aput-object v1, v4, v0
-
 
     new-instance v6, Lcom/jo0sef/flow/SettingsScreen$$ExternalSyntheticLambda4;
 
@@ -4601,29 +4600,6 @@
     new-instance v6, Lcom/jo0sef/flow/SettingsScreen$$ExternalSyntheticLambda30;
 
     invoke-direct {v6, p0}, Lcom/jo0sef/flow/SettingsScreen$$ExternalSyntheticLambda30;-><init>(Lcom/jo0sef/flow/SettingsScreen;)V
-
-    move-object v0, p0
-
-    move-object v1, v8
-
-    invoke-virtual/range {v0 .. v6}, Lcom/jo0sef/flow/SettingsScreen;->nav(Landroid/widget/LinearLayout;IILjava/lang/String;Ljava/lang/String;Ljava/lang/Runnable;)V
-
-    const v2, 0x7f020023
-
-    const v3, -0x9b2d01
-
-    const-string v0, "Cloud storage"
-
-    const-string v1, "\u0627\u0644\u062a\u062e\u0632\u064a\u0646 \u0627\u0644\u0633\u062d\u0627\u0628\u064a"
-
-    .line 120
-    invoke-static {v0, v1}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v4
-
-    new-instance v6, Lcom/jo0sef/flow/SettingsScreen$$ExternalSyntheticLambda31;
-
-    invoke-direct {v6, p0}, Lcom/jo0sef/flow/SettingsScreen$$ExternalSyntheticLambda31;-><init>(Lcom/jo0sef/flow/SettingsScreen;)V
 
     move-object v0, p0
 

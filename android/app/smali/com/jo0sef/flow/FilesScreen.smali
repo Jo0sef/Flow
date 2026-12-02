@@ -2068,6 +2068,8 @@
 
     invoke-static {v2}, Lcom/jo0sef/flow/Trash;->put(Ljava/io/File;)Z
 
+    invoke-static {v2}, Lcom/jo0sef/flow/ToolsFix;->onAppDelete(Ljava/io/File;)V
+
     goto :goto_0
 
     :cond_1
@@ -2885,7 +2887,7 @@
     .line 186
     iget-object v0, p0, Lcom/jo0sef/flow/FilesScreen;->a:Lcom/jo0sef/flow/MainActivity;
 
-    invoke-static {v0, p1}, Lcom/jo0sef/flow/Actions;->saveToDevice(Landroid/content/Context;Ljava/io/File;)V
+    invoke-static {v0, p1}, Lcom/jo0sef/flow/ToolsFix;->saveDevice(Landroid/content/Context;Ljava/io/File;)V
 
     return-void
 .end method

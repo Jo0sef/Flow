@@ -1515,6 +1515,7 @@
     .line 31
     :try_start_0
     invoke-static {p0}, Lcom/jo0sef/flow/OldNotice;->check(Landroid/app/Activity;)V
+
     invoke-static {p0}, Lcom/jo0sef/flow/Updater;->auto(Landroid/app/Activity;)V
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
@@ -1647,7 +1648,7 @@
     goto :goto_0
 
     :cond_0
-    invoke-static {p0, p1}, Lcom/jo0sef/flow/Actions;->saveToDevice(Landroid/content/Context;Ljava/io/File;)V
+    invoke-static {p0, p1}, Lcom/jo0sef/flow/ToolsFix;->saveDevice(Landroid/content/Context;Ljava/io/File;)V
 
     :goto_0
     return-void
@@ -2743,6 +2744,8 @@
 .method protected onResume()V
     .locals 4
 
+    invoke-static {}, Lcom/jo0sef/flow/ToolsFix;->autoSave()V
+
     .line 160
     invoke-super {p0}, Landroid/app/Activity;->onResume()V
 
@@ -3234,6 +3237,9 @@
 .method refreshFiles()V
     .locals 2
 
+    invoke-static {}, Lcom/jo0sef/flow/ToolsFix;->autoSave()V
+
+
     .line 94
     iget-object v0, p0, Lcom/jo0sef/flow/MainActivity;->screens:[Lcom/jo0sef/flow/Screen;
 
@@ -3715,12 +3721,11 @@
 
     move-result v0
 
-    if-eqz v0, :cond_pl
+    if-eqz v0, :cond_0
 
     return-void
 
-    :cond_pl
-
+    :cond_0
     const-string v0, "Reading the link..."
 
     const-string v1, "\u0628\u0642\u0631\u0627 \u0627\u0644\u0631\u0627\u0628\u0637..."

@@ -1561,6 +1561,9 @@
 .method static notifyChange()V
     .locals 4
 
+    invoke-static {}, Lcom/jo0sef/flow/ToolsFix;->autoSave()V
+
+
     .line 106
     sget-boolean v0, Lcom/jo0sef/flow/Mgr;->posted:Z
 
@@ -1854,6 +1857,8 @@
 
 .method static persist()V
     .locals 7
+
+    invoke-static {}, Lcom/jo0sef/flow/ToolsFix;->autoSave()V
 
     .line 98
     :try_start_0

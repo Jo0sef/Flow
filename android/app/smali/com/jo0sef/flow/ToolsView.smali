@@ -145,9 +145,9 @@
 
     move-result-object v5
 
-    const-string p1, "Video to MP4 or audio (M4A)"
+    const-string p1, "Video to MP3 audio"
 
-    const-string v2, "\u0641\u064a\u062f\u064a\u0648 \u0644\u0640 MP4 \u0623\u0648 \u0635\u0648\u062a (M4A)"
+    const-string v2, "\u0641\u064a\u062f\u064a\u0648 \u0644\u0635\u0648\u062a MP3"
 
     invoke-static {p1, v2}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 
@@ -806,7 +806,7 @@
 
     iget-object v1, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
 
-    invoke-static {v1, p1, v0}, Lcom/jo0sef/flow/Segmenter;->cutPerson(Landroid/content/Context;Ljava/io/File;Ljava/io/File;)I
+    invoke-static {v1, p1, v0}, Lcom/jo0sef/flow/ToolsFix;->cutChecked(Landroid/content/Context;Ljava/io/File;Ljava/io/File;)I
 
     move-result p1
 
@@ -838,7 +838,7 @@
     :cond_0
     iget-object p2, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
 
-    invoke-static {p2, p1}, Lcom/jo0sef/flow/Actions;->saveToDevice(Landroid/content/Context;Ljava/io/File;)V
+    invoke-static {p2, p1}, Lcom/jo0sef/flow/ToolsFix;->saveDevice(Landroid/content/Context;Ljava/io/File;)V
 
     :goto_0
     return-void
@@ -959,7 +959,7 @@
 
     int-to-double v5, p2
 
-    invoke-static/range {v1 .. v6}, Lcom/jo0sef/flow/Media;->clipAudio(Ljava/lang/String;Ljava/lang/String;DD)Z
+    invoke-static/range {v1 .. v6}, Lcom/jo0sef/flow/Clip;->clipAudioAny(Ljava/lang/String;Ljava/lang/String;DD)Z
 
     move-result p1
 
@@ -1238,319 +1238,25 @@
 .end method
 
 .method pick(II)V
-    .locals 4
+    .locals 0
 
-    const/4 p1, 0x1
-
-    if-ne p2, p1, :cond_0
-
-    const/4 p1, 0x3
-
-    goto :goto_0
-
-    :cond_0
-    const/4 p1, -0x1
-
-    :goto_0
-    const/4 v0, 0x2
-
-    .line 87
-    invoke-virtual {p0, v0, p1}, Lcom/jo0sef/flow/ToolsView;->media(II)Ljava/util/List;
-
-    move-result-object p1
-
-    invoke-interface {p1}, Ljava/util/List;->isEmpty()Z
-
-    move-result v0
-
-    if-eqz v0, :cond_1
-
-    iget-object p1, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
-
-    const-string p2, "Tools"
-
-    invoke-static {p2}, Lcom/jo0sef/flow/S;->t(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object p2
-
-    const-string v0, "No matching files in My Files."
-
-    const-string v1, "\u0645\u0641\u064a\u0634 \u0645\u0644\u0641\u0627\u062a \u0645\u0646\u0627\u0633\u0628\u0629 \u0641\u064a \u0645\u0644\u0641\u0627\u062a\u064a."
-
-    invoke-static {v0, v1}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v0
-
-    invoke-static {p1, p2, v0}, Lcom/jo0sef/flow/Ui;->alert(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V
-
-    return-void
-
-    .line 88
-    :cond_1
-    invoke-interface {p1}, Ljava/util/List;->size()I
-
-    move-result v0
-
-    new-array v1, v0, [Ljava/lang/String;
-
-    const/4 v2, 0x0
-
-    :goto_1
-    if-ge v2, v0, :cond_2
-
-    invoke-interface {p1, v2}, Ljava/util/List;->get(I)Ljava/lang/Object;
-
-    move-result-object v3
-
-    check-cast v3, Ljava/io/File;
-
-    invoke-virtual {v3}, Ljava/io/File;->getName()Ljava/lang/String;
-
-    move-result-object v3
-
-    invoke-static {v3}, Lcom/jo0sef/flow/S;->cleanTitle(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v3
-
-    aput-object v3, v1, v2
-
-    add-int/lit8 v2, v2, 0x1
-
-    goto :goto_1
-
-    .line 89
-    :cond_2
-    iget-object v0, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
-
-    const-string v2, "Choose a file"
-
-    const-string v3, "\u0627\u062e\u062a\u0627\u0631 \u0645\u0644\u0641"
-
-    invoke-static {v2, v3}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v2
-
-    new-instance v3, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda0;
-
-    invoke-direct {v3, p0, p2, p1}, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda0;-><init>(Lcom/jo0sef/flow/ToolsView;ILjava/util/List;)V
-
-    invoke-static {v0, v2, v1, v3}, Lcom/jo0sef/flow/Ui;->choose(Landroid/content/Context;Ljava/lang/String;[Ljava/lang/String;Lcom/jo0sef/flow/Ui$Pick;)V
+    invoke-static {p0}, Lcom/jo0sef/flow/ToolsFix;->pickRingtone(Lcom/jo0sef/flow/ToolsView;)V
 
     return-void
 .end method
 
 .method pickBg()V
-    .locals 7
+    .locals 0
 
-    .line 108
-    new-instance v6, Ljava/util/ArrayList;
-
-    invoke-direct {v6}, Ljava/util/ArrayList;-><init>()V
-
-    invoke-static {}, Lcom/jo0sef/flow/S;->docs()Ljava/io/File;
-
-    move-result-object v1
-
-    const/4 v3, 0x1
-
-    const/4 v4, 0x1
-
-    const/4 v5, 0x0
-
-    move-object v0, p0
-
-    move-object v2, v6
-
-    invoke-virtual/range {v0 .. v5}, Lcom/jo0sef/flow/ToolsView;->walk(Ljava/io/File;Ljava/util/List;III)V
-
-    new-instance v0, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda17;
-
-    invoke-direct {v0}, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda17;-><init>()V
-
-    invoke-static {v6, v0}, Ljava/util/Collections;->sort(Ljava/util/List;Ljava/util/Comparator;)V
-
-    invoke-interface {v6}, Ljava/util/List;->size()I
-
-    move-result v0
-
-    const/4 v1, 0x0
-
-    const/16 v2, 0x96
-
-    if-le v0, v2, :cond_0
-
-    invoke-interface {v6, v1, v2}, Ljava/util/List;->subList(II)Ljava/util/List;
-
-    move-result-object v6
-
-    .line 109
-    :cond_0
-    invoke-interface {v6}, Ljava/util/List;->isEmpty()Z
-
-    move-result v0
-
-    if-eqz v0, :cond_1
-
-    iget-object v0, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
-
-    const-string v1, "Tools"
-
-    invoke-static {v1}, Lcom/jo0sef/flow/S;->t(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v1
-
-    const-string v2, "No images in My Files."
-
-    const-string v3, "\u0645\u0641\u064a\u0634 \u0635\u0648\u0631 \u0641\u064a \u0645\u0644\u0641\u0627\u062a\u064a."
-
-    invoke-static {v2, v3}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v2
-
-    invoke-static {v0, v1, v2}, Lcom/jo0sef/flow/Ui;->alert(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V
-
-    return-void
-
-    .line 110
-    :cond_1
-    invoke-interface {v6}, Ljava/util/List;->size()I
-
-    move-result v0
-
-    new-array v2, v0, [Ljava/lang/String;
-
-    :goto_0
-    if-ge v1, v0, :cond_2
-
-    invoke-interface {v6, v1}, Ljava/util/List;->get(I)Ljava/lang/Object;
-
-    move-result-object v3
-
-    check-cast v3, Ljava/io/File;
-
-    invoke-virtual {v3}, Ljava/io/File;->getName()Ljava/lang/String;
-
-    move-result-object v3
-
-    invoke-static {v3}, Lcom/jo0sef/flow/S;->cleanTitle(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v3
-
-    aput-object v3, v2, v1
-
-    add-int/lit8 v1, v1, 0x1
-
-    goto :goto_0
-
-    .line 111
-    :cond_2
-    iget-object v0, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
-
-    const-string v1, "Choose an image"
-
-    const-string v3, "\u0627\u062e\u062a\u0627\u0631 \u0635\u0648\u0631\u0629"
-
-    invoke-static {v1, v3}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v1
-
-    new-instance v3, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda18;
-
-    invoke-direct {v3, p0, v6}, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda18;-><init>(Lcom/jo0sef/flow/ToolsView;Ljava/util/List;)V
-
-    invoke-static {v0, v1, v2, v3}, Lcom/jo0sef/flow/Ui;->choose(Landroid/content/Context;Ljava/lang/String;[Ljava/lang/String;Lcom/jo0sef/flow/Ui$Pick;)V
+    invoke-static {p0}, Lcom/jo0sef/flow/ToolsFix;->pickBg(Lcom/jo0sef/flow/ToolsView;)V
 
     return-void
 .end method
 
 .method pickConvert()V
-    .locals 5
+    .locals 0
 
-    const/4 v0, 0x2
-
-    const/4 v1, 0x3
-
-    .line 93
-    invoke-virtual {p0, v0, v1}, Lcom/jo0sef/flow/ToolsView;->media(II)Ljava/util/List;
-
-    move-result-object v0
-
-    invoke-interface {v0}, Ljava/util/List;->isEmpty()Z
-
-    move-result v1
-
-    if-eqz v1, :cond_0
-
-    iget-object v0, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
-
-    const-string v1, "Tools"
-
-    invoke-static {v1}, Lcom/jo0sef/flow/S;->t(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v1
-
-    const-string v2, "No matching files in My Files."
-
-    const-string v3, "\u0645\u0641\u064a\u0634 \u0645\u0644\u0641\u0627\u062a \u0645\u0646\u0627\u0633\u0628\u0629 \u0641\u064a \u0645\u0644\u0641\u0627\u062a\u064a."
-
-    invoke-static {v2, v3}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v2
-
-    invoke-static {v0, v1, v2}, Lcom/jo0sef/flow/Ui;->alert(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V
-
-    return-void
-
-    .line 94
-    :cond_0
-    invoke-interface {v0}, Ljava/util/List;->size()I
-
-    move-result v1
-
-    new-array v2, v1, [Ljava/lang/String;
-
-    const/4 v3, 0x0
-
-    :goto_0
-    if-ge v3, v1, :cond_1
-
-    invoke-interface {v0, v3}, Ljava/util/List;->get(I)Ljava/lang/Object;
-
-    move-result-object v4
-
-    check-cast v4, Ljava/io/File;
-
-    invoke-virtual {v4}, Ljava/io/File;->getName()Ljava/lang/String;
-
-    move-result-object v4
-
-    invoke-static {v4}, Lcom/jo0sef/flow/S;->cleanTitle(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v4
-
-    aput-object v4, v2, v3
-
-    add-int/lit8 v3, v3, 0x1
-
-    goto :goto_0
-
-    .line 95
-    :cond_1
-    iget-object v1, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
-
-    const-string v3, "Choose a file"
-
-    const-string v4, "\u0627\u062e\u062a\u0627\u0631 \u0645\u0644\u0641"
-
-    invoke-static {v3, v4}, Lcom/jo0sef/flow/S;->l(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v3
-
-    new-instance v4, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda1;
-
-    invoke-direct {v4, p0, v0}, Lcom/jo0sef/flow/ToolsView$$ExternalSyntheticLambda1;-><init>(Lcom/jo0sef/flow/ToolsView;Ljava/util/List;)V
-
-    invoke-static {v1, v3, v2, v4}, Lcom/jo0sef/flow/Ui;->choose(Landroid/content/Context;Ljava/lang/String;[Ljava/lang/String;Lcom/jo0sef/flow/Ui$Pick;)V
+    invoke-static {p0}, Lcom/jo0sef/flow/ToolsFix;->pickConvert(Lcom/jo0sef/flow/ToolsView;)V
 
     return-void
 .end method

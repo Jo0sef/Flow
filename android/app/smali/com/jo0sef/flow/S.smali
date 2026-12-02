@@ -2725,6 +2725,10 @@
 
     move-result-object v1
 
+    invoke-static {v1}, Lcom/jo0sef/flow/ToolsFix;->filterOurs([Ljava/io/File;)[Ljava/io/File;
+
+    move-result-object v1
+
     if-nez v1, :cond_2
 
     return v0

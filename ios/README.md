@@ -1,6 +1,6 @@
 # Flow iOS (source)
 
-Flow for iPhone, version 1.0.45 (build 52). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
+Flow for iPhone, version 1.0.47 (build 54). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
 
 Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 features were re-implemented and checked against the published binary by comparing the Objective-C method list and string literals. It is a faithful rebuild, not byte-identical.
 
@@ -25,10 +25,14 @@ Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 
 - Arabic: file rows no longer draw left-to-right on first show; the title and subtitle labels are pinned to the right in Arabic
 - The support message is always written in Arabic
 
+## Added after 1.0.45 (1.0.46 and 1.0.47)
+- Convert is video or audio to MP3 only. The encoder is LAME (LGPL) built from the sources in `lame/` into `liblame.a`; `build.sh` links it
+- 1080p merge: the merged duration is clamped to the real track length (not checked against real streams)
+
 ## Build
 See `build.sh` (unsigned ipa, needs clang, lld and an iPhoneOS SDK). `assets/` is copied into the app bundle (icons, `extractors.js`, QR image).
 
 ## Status
-Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.44 (playlists, Mix, select all, downloads, rotation, RTL rows); 1.0.45 adds the audio re-wrap. Unsigned ipa, sideload it.
+Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.44 (playlists, Mix, select all, downloads, rotation, RTL rows); 1.0.45 to 1.0.47 were checked by the owner on his iPhone as test builds. Unsigned ipa, sideload it.
 
 No keys or secrets belong in this repo.

@@ -9,7 +9,7 @@ $CC -target arm64-apple-ios15.0 -isysroot "$SDK" -fuse-ld=lld main.o -o Flow \
   -framework UIKit -framework Foundation -framework CoreFoundation -framework QuartzCore -framework CoreGraphics -framework QuickLook \
   -framework UniformTypeIdentifiers -framework WebKit -framework PhotosUI -framework Photos -framework AVFoundation -framework AVFAudio -framework AVKit \
   -framework JavaScriptCore -framework LocalAuthentication -framework Network -framework Vision -framework CoreImage -framework CoreMedia \
-  -framework CoreVideo -framework ImageIO -framework AudioToolbox -framework MediaPlayer -lz -lsqlite3
+  -framework CoreVideo -framework ImageIO -framework AudioToolbox -framework MediaPlayer liblame.a -lz -lsqlite3
 rm -rf Payload && mkdir -p Payload/Flow.app && cp Flow Info.plist Payload/Flow.app/ && cp assets/* Payload/Flow.app/
 zip -qr Flow-unsigned.ipa Payload && rm -rf Payload
 echo "built Flow-unsigned.ipa (unsigned, sideload tool signs it)"

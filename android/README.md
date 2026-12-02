@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.35, code 41).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.53, code 59).
 
 ## Important: how this project was made
 
@@ -51,6 +51,18 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.53
+
+Changes since 1.5.35 (1.5.36 to 1.5.52 were test builds, all included). Package `com.jo0sef.flow2`, code 59, same signing key.
+
+- Convert is MP3 only (video or audio in, MP3 out). Encoder: `Mp3Enc.java` and `Mp3Tool.java` with the LAME port in `java/ru/wowa/jump3r` (LGPL, headers kept).
+- Remove background can be started from the picker directly. Alpha handling fixed, and a real error is shown when no transparency results.
+- Downloads and tool outputs are saved automatically to the `Flow` folder in internal storage (`/storage/emulated/0/Flow`). Files are copied only when they stop growing, through a temp name and a rename, and each file is saved once.
+- Deleting in the app and deleting in the Flow folder stay in sync (through the Trash).
+- Manual "Save to device" goes to the root of the Flow folder.
+- Ringtone works with any audio: AAC is copied as is, other formats are re-encoded to AAC.
+- Not tested on a device by the maintainer tooling; the owner tested the builds on his phone.
 
 ## 1.5.35
 

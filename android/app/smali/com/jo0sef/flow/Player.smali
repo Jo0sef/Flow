@@ -4,11 +4,11 @@
 
 
 # static fields
-.field static am:Landroid/media/AudioManager; = null
+.field static am:Landroid/media/AudioManager;
 
 .field static audio:Z
 
-.field static cover:Landroid/graphics/Bitmap; = null
+.field static cover:Landroid/graphics/Bitmap;
 
 .field static error:Z
 
@@ -30,9 +30,9 @@
 
 .field static final main:Landroid/os/Handler;
 
-.field static mp:Landroid/media/MediaPlayer; = null
+.field static mp:Landroid/media/MediaPlayer;
 
-.field static onSize:Ljava/lang/Runnable; = null
+.field static onSize:Ljava/lang/Runnable;
 
 .field static path:Ljava/lang/String;
 
@@ -40,7 +40,7 @@
 
 .field static speed:F
 
-.field static surface:Landroid/view/Surface; = null
+.field static surface:Landroid/view/Surface;
 
 .field static switching:Z
 
@@ -88,15 +88,15 @@
     .line 19
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
-    const-string v0, ""
+    const-string p0, ""
 
-    sput-object v0, Lcom/jo0sef/flow/Player;->path:Ljava/lang/String;
+    sput-object p0, Lcom/jo0sef/flow/Player;->path:Ljava/lang/String;
 
-    sput-object v0, Lcom/jo0sef/flow/Player;->title:Ljava/lang/String;
+    sput-object p0, Lcom/jo0sef/flow/Player;->title:Ljava/lang/String;
 
-    const/high16 v0, 0x3f800000    # 1.0f
+    const/high16 p0, 0x3f800000    # 1.0f
 
-    sput v0, Lcom/jo0sef/flow/Player;->speed:F
+    sput p0, Lcom/jo0sef/flow/Player;->speed:F
 
     return-void
 .end method
@@ -530,24 +530,23 @@
 
     move-result v0
 
-    if-eqz v0, :cond_hook
+    if-eqz v0, :cond_0
 
     const/4 v0, 0x1
 
     return v0
 
-    :cond_hook
-
     .line 45
+    :cond_0
     sget p1, Lcom/jo0sef/flow/Player;->generation:I
 
     const/4 p2, 0x1
 
-    if-eq p0, p1, :cond_0
+    if-eq p0, p1, :cond_1
 
     return p2
 
-    :cond_0
+    :cond_1
     sput-boolean p2, Lcom/jo0sef/flow/Player;->error:Z
 
     const/4 p0, 0x0

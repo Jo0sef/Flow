@@ -591,7 +591,7 @@
 
     iget-object p2, p0, Lcom/jo0sef/flow/DownloadsScreen;->a:Lcom/jo0sef/flow/MainActivity;
 
-    invoke-static {p2, p1}, Lcom/jo0sef/flow/Actions;->saveToDevice(Landroid/content/Context;Ljava/io/File;)V
+    invoke-static {p2, p1}, Lcom/jo0sef/flow/ToolsFix;->saveDevice(Landroid/content/Context;Ljava/io/File;)V
 
     goto :goto_0
 
@@ -660,21 +660,21 @@
 
     move-result v0
 
-    if-eqz v0, :cond_dlgo
+    if-eqz v0, :cond_0
 
     return-void
 
-    :cond_dlgo
     .line 208
+    :cond_0
     iget p2, p1, Lcom/jo0sef/flow/Job;->state:I
 
     const/4 v0, 0x2
 
-    if-ne p2, v0, :cond_0
+    if-ne p2, v0, :cond_1
 
     iget-object p2, p1, Lcom/jo0sef/flow/Job;->path:Ljava/lang/String;
 
-    if-eqz p2, :cond_0
+    if-eqz p2, :cond_1
 
     new-instance p2, Ljava/io/File;
 
@@ -686,7 +686,7 @@
 
     move-result p2
 
-    if-eqz p2, :cond_0
+    if-eqz p2, :cond_1
 
     iget-object p2, p0, Lcom/jo0sef/flow/DownloadsScreen;->a:Lcom/jo0sef/flow/MainActivity;
 
@@ -698,7 +698,7 @@
 
     invoke-static {p2, v0}, Lcom/jo0sef/flow/Actions;->open(Landroid/content/Context;Ljava/io/File;)V
 
-    :cond_0
+    :cond_1
     return-void
 .end method
 
@@ -1763,6 +1763,8 @@
     invoke-static {v1, v2}, Lcom/jo0sef/flow/SelectTools;->dlDecorate(Landroid/view/View;Lcom/jo0sef/flow/Job;)V
 
     return-object v1
+
+    nop
 
     :array_0
     .array-data 4

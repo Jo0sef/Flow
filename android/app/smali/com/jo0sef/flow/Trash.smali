@@ -376,6 +376,14 @@
 
     invoke-static {}, Lcom/jo0sef/flow/Thumbs;->clear()V
 
+    new-instance v2, Ljava/io/File;
+
+    iget-object v3, v0, Lcom/jo0sef/flow/Trash$Item;->orig:Ljava/lang/String;
+
+    invoke-direct {v2, v3}, Ljava/io/File;-><init>(Ljava/lang/String;)V
+
+    invoke-static {v2}, Lcom/jo0sef/flow/ToolsFix;->onAppDelete(Ljava/io/File;)V
+
     const/4 p0, 0x1
 
     return p0
