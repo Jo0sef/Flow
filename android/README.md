@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.59, code 65).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.60, code 66).
 
 ## Important: how this project was made
 
@@ -51,6 +51,12 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.60
+
+Changes since 1.5.59. Package `com.jo0sef.flow2`, code 66, same signing key.
+
+- Back: swipe back follows the reading direction. New `BackSwipe.java` is called from a `dispatchTouchEvent` override in `MainActivity` (added in smali): a swipe starting at the right edge and moving left goes back in Arabic, at the left edge moving right in English, and anything that does not qualify is passed through untouched so lists, the player and the browser keep their own gestures. It calls `onBackPressed()`, so overlays, the player and the in-app screen stack behave exactly as the button does.
 
 ## 1.5.59
 

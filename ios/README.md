@@ -1,6 +1,6 @@
 # Flow iOS (source)
 
-Flow for iPhone, version 1.0.52 (build 59). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
+Flow for iPhone, version 1.0.53 (build 60). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
 
 Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 features were re-implemented and checked against the published binary by comparing the Objective-C method list and string literals. It is a faithful rebuild, not byte-identical.
 
@@ -39,6 +39,9 @@ Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 
 
 ## Added after 1.0.51 (1.0.52)
 - Files: the green Select tile turns red while select mode is on and back to green when it is off, so the active mode is visible at a glance
+
+## Added after 1.0.52 (1.0.53)
+- Back: in the Arabic (right to left) interface the swipe back follows the reading direction. `InstallBackSwipe` turns UIKit's left-edge pop gesture off when Arabic is on and adds a right-edge `UIScreenEdgePanGestureRecognizer` on each navigation controller's view that pops the page on a leftward swipe (`FlowBackSwipe`). English keeps the system gesture untouched.
 
 ## Build
 See `build.sh` (unsigned ipa, needs clang, lld and an iPhoneOS SDK). `assets/` is copied into the app bundle (icons, `extractors.js`, QR image).

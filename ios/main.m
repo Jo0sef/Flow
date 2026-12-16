@@ -114,6 +114,38 @@ static void ApplyDirection(void) {
     [UITextField appearance].semanticContentAttribute = a;
 }
 
+// Back by swiping, in the direction the interface reads. UIKit's interactive pop gesture sits on the left
+// edge, so in the Arabic (right to left) interface it answers a left to right swipe. English keeps that
+// gesture untouched; in Arabic it is turned off and this right-edge swipe takes over, so going back
+// follows the reading direction.
+@interface FlowBackSwipe : NSObject
+@property(nonatomic, weak) UINavigationController *nav;
+- (void)edge:(UIScreenEdgePanGestureRecognizer *)g;
+@end
+@implementation FlowBackSwipe
+- (void)edge:(UIScreenEdgePanGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateEnded) return;
+    UINavigationController *n = self.nav;
+    if (!n || n.viewControllers.count < 2) return;
+    if (n.isBeingDismissed || n.isBeingPresented) return;
+    CGPoint t = [g translationInView:n.view];
+    CGPoint v = [g velocityInView:n.view];
+    if (t.x <= -70.0 || v.x <= -450.0) [n popViewControllerAnimated:YES];
+}
+@end
+static void InstallBackSwipe(UINavigationController *n) {
+    if (!n || !IsAr()) return;
+    @try {
+        if (n.interactivePopGestureRecognizer) n.interactivePopGestureRecognizer.enabled = NO;
+        FlowBackSwipe *h = [FlowBackSwipe new];
+        h.nav = n;
+        UIScreenEdgePanGestureRecognizer *g = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:h action:@selector(edge:)];
+        g.edges = UIRectEdgeRight;
+        g.cancelsTouchesInView = NO;
+        [n.view addGestureRecognizer:g];
+    } @catch (NSException *e) { }
+}
+
 static NSString *PrefAccent = @"accent";
 static NSString *PrefAppearance = @"appearance";
 static NSString *NotifTheme = @"FlowThemeChanged";
@@ -4424,6 +4456,7 @@ static void MiniShow(PlayerVC *p) {
     sa.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]; sa.largeTitleTextAttributes = ap.largeTitleTextAttributes; sa.titleTextAttributes = ap.titleTextAttributes;
     n.navigationBar.standardAppearance = sa; n.navigationBar.compactAppearance = sa; n.navigationBar.scrollEdgeAppearance = ap; n.navigationBar.prefersLargeTitles = YES;
     n.view.backgroundColor = UIColor.clearColor;
+    InstallBackSwipe(n);
     return n;
 }
 - (UIViewController *)safeNav:(UIViewController *(^)(void))mk name:(NSString *)nm {
