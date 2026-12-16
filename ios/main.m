@@ -114,37 +114,85 @@ static void ApplyDirection(void) {
     [UITextField appearance].semanticContentAttribute = a;
 }
 
-// Back by swiping, in the direction the interface reads. UIKit's interactive pop gesture sits on the left
-// edge, so in the Arabic (right to left) interface it answers a left to right swipe. English keeps that
-// gesture untouched; in Arabic it is turned off and this right-edge swipe takes over, so going back
-// follows the reading direction.
-@interface FlowBackSwipe : NSObject
-@property(nonatomic, weak) UINavigationController *nav;
-- (void)edge:(UIScreenEdgePanGestureRecognizer *)g;
+// Back by swiping, in the direction the interface reads.
+// Gesture recognisers never fired for this in Arabic, so the window reads the touches itself in sendEvent:,
+// the one call every touch in the app passes through and which no page, container or scroll view can
+// intercept. It only reads them: nothing is consumed, so lists, the player's seek gesture and the browser
+// behave exactly as before. Points come from the window's own coordinates, which are physical, so the forced
+// right to left layout cannot mirror them the way it mirrors a screen-edge recogniser's edges.
+// English is untouched: the handler returns immediately and the built-in pop gesture stays as it is. In
+// Arabic the built-in gesture is switched off, because it lives on the left edge and that is the wrong
+// direction there, so going back is a swipe in from the right edge only.
+@interface FlowWindow : UIWindow
 @end
-@implementation FlowBackSwipe
-- (void)edge:(UIScreenEdgePanGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateEnded) return;
-    UINavigationController *n = self.nav;
-    if (!n || n.viewControllers.count < 2) return;
-    if (n.isBeingDismissed || n.isBeingPresented) return;
-    CGPoint t = [g translationInView:n.view];
-    CGPoint v = [g velocityInView:n.view];
-    if (t.x <= -70.0 || v.x <= -450.0) [n popViewControllerAnimated:YES];
+@interface FlowNavDelegate : NSObject <UINavigationControllerDelegate>
+@end
+static CGPoint gSwipeStart;
+static NSTimeInterval gSwipeT0 = 0;
+static BOOL gSwipeArmed = NO, gSwipeFired = NO;
+
+static UINavigationController *FlowTopNav(UIWindow *w) {
+    UIViewController *r = w.rootViewController;
+    if ([r isKindOfClass:[UITabBarController class]]) r = ((UITabBarController *)r).selectedViewController;
+    if ([r isKindOfClass:[UINavigationController class]]) return (UINavigationController *)r;
+    return r.navigationController;
 }
-@end
-static void InstallBackSwipe(UINavigationController *n) {
-    if (!n || !IsAr()) return;
+
+static void FlowSwipeEvent(UIWindow *w, UIEvent *e) {
     @try {
-        if (n.interactivePopGestureRecognizer) n.interactivePopGestureRecognizer.enabled = NO;
-        FlowBackSwipe *h = [FlowBackSwipe new];
-        h.nav = n;
-        UIScreenEdgePanGestureRecognizer *g = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:h action:@selector(edge:)];
-        g.edges = UIRectEdgeRight;
-        g.cancelsTouchesInView = NO;
-        [n.view addGestureRecognizer:g];
-    } @catch (NSException *e) { }
+        if (!IsAr()) return;
+        NSSet *touches = [e allTouches];
+        if (!touches.count) return;
+        UITouch *t = touches.anyObject;
+        CGPoint p = [t locationInView:w];
+        CGFloat width = w.bounds.size.width;
+        BOOL fromEdge = gSwipeStart.x >= width - 48.0;
+        if (t.phase == UITouchPhaseBegan) {
+            gSwipeStart = p; gSwipeT0 = t.timestamp; gSwipeArmed = YES; gSwipeFired = NO;
+        } else if (t.phase == UITouchPhaseMoved) {
+            if (!gSwipeArmed || gSwipeFired) return;
+            CGFloat dx = p.x - gSwipeStart.x, dy = p.y - gSwipeStart.y;
+            if (fromEdge && dx <= -width * 0.34 && fabs(dy) < fabs(dx)) {
+                UINavigationController *n = FlowTopNav(w);
+                if (n && n.viewControllers.count >= 2 && !n.presentedViewController) {
+                    gSwipeFired = YES;
+                    [n popViewControllerAnimated:YES];
+                }
+            }
+        } else if (t.phase == UITouchPhaseEnded || t.phase == UITouchPhaseCancelled) {
+            if (!gSwipeArmed) return;
+            gSwipeArmed = NO;
+            CGFloat dx = p.x - gSwipeStart.x, dy = p.y - gSwipeStart.y;
+            CGFloat dt = MAX(0.05, t.timestamp - gSwipeT0), vx = dx / dt;
+            if (gSwipeFired) return;
+            BOOL far = dx <= -60.0 || vx <= -500.0;
+            if (fromEdge && far && fabs(dy) < fabs(dx)) {
+                UINavigationController *n = FlowTopNav(w);
+                if (n && n.viewControllers.count >= 2 && !n.presentedViewController) {
+                    gSwipeFired = YES;
+                    [n popViewControllerAnimated:YES];
+                }
+            }
+        }
+    } @catch (NSException *x) { }
 }
+
+@implementation FlowWindow
+- (void)sendEvent:(UIEvent *)e {
+    if (e.type == UIEventTypeTouches) FlowSwipeEvent(self, e);
+    [super sendEvent:e];
+}
+@end
+
+// UIKit re-enables its own pop gesture as the stack changes, so it is set again on every page shown.
+@implementation FlowNavDelegate
+- (void)navigationController:(UINavigationController *)n willShowViewController:(UIViewController *)vc animated:(BOOL)a {
+    @try { if (n.interactivePopGestureRecognizer) n.interactivePopGestureRecognizer.enabled = !IsAr(); } @catch (NSException *e) { }
+}
+- (void)navigationController:(UINavigationController *)n didShowViewController:(UIViewController *)vc animated:(BOOL)a {
+    @try { if (n.interactivePopGestureRecognizer) n.interactivePopGestureRecognizer.enabled = !IsAr(); } @catch (NSException *e) { }
+}
+@end
 
 static NSString *PrefAccent = @"accent";
 static NSString *PrefAppearance = @"appearance";
@@ -4456,7 +4504,9 @@ static void MiniShow(PlayerVC *p) {
     sa.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]; sa.largeTitleTextAttributes = ap.largeTitleTextAttributes; sa.titleTextAttributes = ap.titleTextAttributes;
     n.navigationBar.standardAppearance = sa; n.navigationBar.compactAppearance = sa; n.navigationBar.scrollEdgeAppearance = ap; n.navigationBar.prefersLargeTitles = YES;
     n.view.backgroundColor = UIColor.clearColor;
-    InstallBackSwipe(n);
+    static FlowNavDelegate *navDel = nil;
+    if (!navDel) navDel = [FlowNavDelegate new];
+    n.delegate = navDel;
     return n;
 }
 - (UIViewController *)safeNav:(UIViewController *(^)(void))mk name:(NSString *)nm {
@@ -4526,7 +4576,7 @@ static void MiniShow(PlayerVC *p) {
     @try { Crumb(@"localization"); SetupLocalization(); } @catch (NSException *e) { RecordIssue([@"loc " stringByAppendingString:e.reason ?: @""]); }
     @try { Crumb(@"manager"); [Mgr shared]; } @catch (NSException *e) { RecordIssue([@"mgr " stringByAppendingString:e.reason ?: @""]); }
     Crumb(@"window");
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window = [[FlowWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = UIColor.blackColor;
     [self buildRootSelecting:[UD() integerForKey:@"hometab"] reopen:nil];
     Crumb(@"visible");

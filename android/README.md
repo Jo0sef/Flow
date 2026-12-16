@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.60, code 66).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.62, code 68).
 
 ## Important: how this project was made
 
@@ -52,11 +52,11 @@ own versionName. Rules for a release:
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
 
-## 1.5.60
+## 1.5.62
 
-Changes since 1.5.59. Package `com.jo0sef.flow2`, code 66, same signing key.
+Changes since 1.5.59. Package `com.jo0sef.flow2`, code 68, same signing key.
 
-- Back: swipe back follows the reading direction. New `BackSwipe.java` is called from a `dispatchTouchEvent` override in `MainActivity` (added in smali): a swipe starting at the right edge and moving left goes back in Arabic, at the left edge moving right in English, and anything that does not qualify is passed through untouched so lists, the player and the browser keep their own gestures. It calls `onBackPressed()`, so overlays, the player and the in-app screen stack behave exactly as the button does.
+- Back: swipe back follows the reading direction. `BackSwipe.java` is called from a `dispatchTouchEvent` override in `MainActivity` (added in smali) and pops on a swipe that starts at the right edge and moves left in Arabic, or starts at the left edge and moves right in English: 48dp edge zone, 34% of the width to go back mid-drag, 60dp or a fast flick on release, and the movement must be mostly horizontal. Anything that does not qualify is passed through untouched, so lists, the player and the browser keep their own gestures. In Arabic the left edge is also claimed away from the system back gesture with `setSystemGestureExclusionRects`, so going back is the right edge only; English leaves the system gesture alone.
 
 ## 1.5.59
 
