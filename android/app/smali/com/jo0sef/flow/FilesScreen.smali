@@ -781,29 +781,11 @@
 .end method
 
 .method barTapped()V
-    .locals 1
+    .locals 0
 
     .line 92
-    iget-boolean v0, p0, Lcom/jo0sef/flow/FilesScreen;->selecting:Z
+    invoke-static {p0}, Lcom/jo0sef/flow/FileActions;->barTapped(Lcom/jo0sef/flow/FilesScreen;)V
 
-    if-eqz v0, :cond_0
-
-    iget-object v0, p0, Lcom/jo0sef/flow/FilesScreen;->sel:Ljava/util/Set;
-
-    invoke-interface {v0}, Ljava/util/Set;->isEmpty()Z
-
-    move-result v0
-
-    if-nez v0, :cond_0
-
-    invoke-virtual {p0}, Lcom/jo0sef/flow/FilesScreen;->deleteSelected()V
-
-    goto :goto_0
-
-    :cond_0
-    invoke-virtual {p0}, Lcom/jo0sef/flow/FilesScreen;->toggleSelect()V
-
-    :goto_0
     return-void
 .end method
 

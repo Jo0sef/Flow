@@ -2805,6 +2805,7 @@ static NSArray<NSString *> *SortFor(NSString *dir) {
 @property(nonatomic, strong) id timeObs;
 @property(nonatomic, strong) NSTimer *hideTimer;
 @property(nonatomic) BOOL scrubbing, audio, loop, failedShown, closing;
+@property(nonatomic, strong) AVPlayerItem *npItem;   // the item the lock screen info was last built for
 @property(nonatomic) float speed;
 - (void)fullStop;
 - (void)togglePlay;
@@ -2942,6 +2943,8 @@ static void MiniRefresh(void);
     }
     double dur = CMTimeGetSeconds(it.duration), cur = CMTimeGetSeconds(self.player.currentTime);
     if (!isfinite(dur) || dur <= 0) return;
+    // The track changed (auto-advance): now that its length is known, reset the labels and the lock screen for it.
+    if (it != self.npItem) { self.slider.maximumValue = dur; self.slider.value = cur; self.tcur.text = FmtDur(cur); [self updateNowPlaying]; }
     if (!self.scrubbing) { self.slider.maximumValue = dur; self.slider.value = cur; self.tcur.text = FmtDur(cur); }
     self.tend.text = [@"-" stringByAppendingString:FmtDur(MAX(0, dur - cur))];
     BOOL playing = self.player.timeControlStatus != AVPlayerTimeControlStatusPaused;
@@ -2984,11 +2987,16 @@ static void MiniRefresh(void);
 - (void)updateNowPlaying {
     AVPlayerItem *it = self.player.currentItem; double dur = CMTimeGetSeconds(it.duration), cur = CMTimeGetSeconds(self.player.currentTime);
     BOOL playing = self.player.timeControlStatus != AVPlayerTimeControlStatusPaused;
+    // A track that has only just started (an automatic change, for example) has no length yet. Publishing it like that is what
+    // left the lock screen with --:-- and a dead progress bar, so keep the previous info until the length is known and let tick() fill it in.
+    if (!isfinite(dur) || dur <= 0) return;
+    if (!isfinite(cur) || cur < 0) cur = 0;
+    self.npItem = it;
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
     d[MPMediaItemPropertyTitle] = CleanTitle(self.path.lastPathComponent.stringByDeletingPathExtension);
     d[MPMediaItemPropertyArtist] = @"Flow";
-    if (isfinite(dur) && dur > 0) d[MPMediaItemPropertyPlaybackDuration] = @(dur);
-    if (isfinite(cur)) d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(cur);
+    d[MPMediaItemPropertyPlaybackDuration] = @(dur);
+    d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(cur);
     d[MPNowPlayingInfoPropertyPlaybackRate] = @(playing ? self.speed : 0);
     d[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @(self.speed);
     UIImage *art = self.art.image;
@@ -3061,15 +3069,17 @@ static void MiniRefresh(void);
     self.ttL.text = CleanTitle(p.lastPathComponent);
     self.nmL.text = CleanTitle(p.lastPathComponent.stringByDeletingPathExtension);
     self.art.image = nil; [self loadArt];
+    self.npItem = nil;   // the lock screen gets the new track once its length is known (see tick)
+    self.slider.value = 0; self.tcur.text = FmtDur(0); self.tend.text = [@"-" stringByAppendingString:FmtDur(0)];
     [self.player playImmediatelyAtRate:self.speed];
-    [self refreshButtons]; [self updateNowPlaying];
+    [self refreshButtons];
     if (gActivePlayer == self) MiniRefresh();
 }
 - (void)ended {
-    if (self.loop) { [self.player seekToTime:kCMTimeZero]; [self.player playImmediatelyAtRate:self.speed]; return; }
+    if (self.loop) { [self.player seekToTime:kCMTimeZero]; [self.player playImmediatelyAtRate:self.speed]; [self updateNowPlaying]; return; }
     NSString *nx = [self nextPath];
     if (nx) { [self advanceTo:nx]; return; }
-    [self.player pause]; [self.player seekToTime:kCMTimeZero]; [self refreshButtons]; [self showUI:YES];
+    [self.player pause]; [self.player seekToTime:kCMTimeZero completionHandler:^(BOOL f) { [self updateNowPlaying]; }]; [self refreshButtons]; [self showUI:YES];
 }
 - (void)showUI:(BOOL)on { [UIView animateWithDuration:0.25 animations:^{ self.ui.alpha = on ? 1 : 0; }]; self.ui.userInteractionEnabled = on; if (on) [self scheduleHide]; }
 - (void)toggleUI { [self showUI:self.ui.alpha < 0.5]; }
@@ -3299,6 +3309,7 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
 @property(nonatomic, copy) NSString *listSig;
 @property(nonatomic) BOOL selecting, loading, reloadAgain, endPull;
 @property(nonatomic, strong) NSMutableSet<NSString *> *sel;
+@property(nonatomic, strong) GlassView *actionBar;
 @end
 @implementation FilesVC
 - (UIView *)quickTile:(NSString *)icon title:(NSString *)title color:(UIColor *)col sel:(SEL)s {
@@ -3348,6 +3359,22 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
         [self.search.topAnchor constraintEqualToAnchor:q.bottomAnchor constant:14], [self.search.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor constant:8], [self.search.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor constant:-8], [self.search.heightAnchor constraintEqualToConstant:52],
         [self.seg.topAnchor constraintEqualToAnchor:self.search.bottomAnchor constant:6], [self.seg.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor constant:16], [self.seg.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor constant:-16], [self.seg.heightAnchor constraintEqualToConstant:34] ]];
     self.table.tableHeaderView = self.header;
+    // Bar shown while several items are selected: Move and Copy next to Delete, so a whole selection can be handled at once.
+    self.actionBar = [GlassView new]; self.actionBar.translatesAutoresizingMaskIntoConstraints = NO; self.actionBar.radius = 22; self.actionBar.hidden = YES;
+    [self.view addSubview:self.actionBar];
+    UIStackView *ab = [UIStackView new]; ab.translatesAutoresizingMaskIntoConstraints = NO; ab.axis = UILayoutConstraintAxisHorizontal; ab.distribution = UIStackViewDistributionFillEqually;
+    [ab addArrangedSubview:[self barButton:@"folder.fill" title:T(@"Move") color:[UIColor systemBlueColor] sel:@selector(moveSelection)]];
+    [ab addArrangedSubview:[self barButton:@"doc.on.doc.fill" title:L(@"Copy", @"نسخ") color:[UIColor systemGreenColor] sel:@selector(copySelection)]];
+    [ab addArrangedSubview:[self barButton:@"trash.fill" title:T(@"Delete") color:[UIColor systemRedColor] sel:@selector(deleteSelection)]];
+    [self.actionBar.content addSubview:ab];
+    // The tab bar is a floating glass bar drawn over the screens (68pt tall, 6pt above the safe area) and it is brought to
+    // the front, so anchoring to the safe area edge hid this bar behind it. It floats above the tab bar instead, and moves up
+    // with the mini player because that one raises the safe area.
+    [NSLayoutConstraint activateConstraints:@[
+        [self.actionBar.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:14], [self.actionBar.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-14],
+        [self.actionBar.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-82], [self.actionBar.heightAnchor constraintEqualToConstant:54],
+        [ab.leadingAnchor constraintEqualToAnchor:self.actionBar.content.leadingAnchor constant:4], [ab.trailingAnchor constraintEqualToAnchor:self.actionBar.content.trailingAnchor constant:-4],
+        [ab.topAnchor constraintEqualToAnchor:self.actionBar.content.topAnchor], [ab.bottomAnchor constraintEqualToAnchor:self.actionBar.content.bottomAnchor] ]];
     self.empty = EmptyState(@"folder", T(@"This folder is empty"), T(@"Use + to add a folder or import files."));
     self.emptyFilter = EmptyState(@"magnifyingglass", L(@"Nothing here", @"مفيش حاجة هنا"), L(@"No items match this filter or search.", @"مفيش عناصر بتطابق الفلتر أو البحث ده."));
     // Empty states live inside the table's scroll content, directly under the header, so they move exactly with it (no lag while pulling).
@@ -3429,21 +3456,31 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     [secs addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[ fc ]]];
     return [UIMenu menuWithTitle:L(@"Sort by", @"ترتيب حسب") children:secs];
 }
+- (UIButton *)barButton:(NSString *)icon title:(NSString *)title color:(UIColor *)col sel:(SEL)s {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom]; b.translatesAutoresizingMaskIntoConstraints = NO;
+    SetBtnContent(b, Sym(icon, 17, UIFontWeightSemibold), title, col, 13.5, 17);
+    [b addTarget:self action:s forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
 - (void)updateBar {
-    NSString *t = self.selecting ? (self.sel.count ? [NSString stringWithFormat:@"%@ (%lu)", T(@"Delete"), (unsigned long)self.sel.count] : T(@"Done ")) : nil;
-    if (!t) {
+    self.actionBar.hidden = !(self.selecting && self.sel.count);
+    // MakeTable gives every list a 110pt bottom inset; keep that and add room for this bar while it is up.
+    self.table.contentInset = UIEdgeInsetsMake(0, 0, self.actionBar.hidden ? 110 : 176, 0);
+    if (!self.selecting) {
         BOOL full = TrashItems().count > 0;
         UIBarButtonItem *tb = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:full ? @"trash.fill" : @"trash"] style:UIBarButtonItemStylePlain target:self action:@selector(openTrash)];
         tb.accessibilityLabel = L(@"Trash", @"سلة المحذوفات"); tb.tintColor = Theme.accent;
         UIBarButtonItem *sb = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.arrow.down.circle"] menu:[self sortMenu]];
         sb.accessibilityLabel = L(@"Sort", @"ترتيب"); sb.tintColor = Theme.accent;
         self.navigationItem.rightBarButtonItems = @[ tb, sb ]; return; }
-    UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:t style:UIBarButtonItemStylePlain target:self action:@selector(barTapped)];
-    b.tintColor = self.sel.count ? [UIColor systemRedColor] : Theme.accent;
-    BOOL all = self.items.count && self.sel.count >= self.items.count;
-    UIBarButtonItem *sa = [[UIBarButtonItem alloc] initWithTitle:all ? L(@"Deselect all", @"إلغاء التحديد") : L(@"Select all", @"تحديد الكل") style:UIBarButtonItemStylePlain target:self action:@selector(selectAllTapped)];
-    sa.tintColor = Theme.accent;
-    self.navigationItem.rightBarButtonItems = @[ b, sa ];
+    // Select mode: Delete lives in the bar under the list, so the nav bar carries one button only, Deselect all, where Delete used to be.
+    UIBarButtonItem *da = [[UIBarButtonItem alloc] initWithTitle:L(@"Deselect all", @"إلغاء التحديد") style:UIBarButtonItemStylePlain target:self action:@selector(deselectAllTapped)];
+    da.tintColor = Theme.accent;
+    self.navigationItem.rightBarButtonItems = @[ da ];
+}
+- (void)deselectAllTapped {
+    [self.sel removeAllObjects]; self.selecting = NO;
+    [self updateBar]; [self.table reloadData];
 }
 - (void)selectAllTapped {
     if (self.items.count && self.sel.count >= self.items.count) [self.sel removeAllObjects]; else [self.sel addObjectsFromArray:self.items];
@@ -3451,15 +3488,58 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
 }
 - (void)toggleSelect { self.selecting = !self.selecting; [self.sel removeAllObjects]; [self updateBar]; [self.table reloadData]; }
 - (void)barTapped {
-    if (self.sel.count) {
-        NSArray *paths = self.sel.allObjects;
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Move to Trash?", @"تنقله لسلة المحذوفات؟") message:L(@"You can restore it later from Trash.", @"تقدر ترجعه بعدين من سلة المحذوفات.") preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:T(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-        [a addAction:[UIAlertAction actionWithTitle:T(@"Delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
-            for (NSString *p in paths) TrashMove(p);
-            self.selecting = NO; [self.sel removeAllObjects]; [self updateBar]; [self reload]; [[NSNotificationCenter defaultCenter] postNotificationName:NotifJobs object:nil]; }]];
-        [self presentViewController:a animated:YES completion:nil];
-    } else [self toggleSelect];
+    if (self.sel.count) [self deleteSelection]; else [self toggleSelect];
+}
+- (void)deleteSelection {
+    if (!self.sel.count) return;
+    NSArray *paths = self.sel.allObjects;
+    NSString *msg = paths.count > 1 ? [NSString stringWithFormat:L(@"%lu items go to Trash.", @"%lu عنصر هيروحوا لسلة المحذوفات."), (unsigned long)paths.count] : L(@"You can restore it later from Trash.", @"تقدر ترجعه بعدين من سلة المحذوفات.");
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Move to Trash?", @"تنقله لسلة المحذوفات؟") message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:T(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:T(@"Delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        for (NSString *p in paths) TrashMove(p);
+        self.selecting = NO; [self.sel removeAllObjects]; [self updateBar]; [self reload]; [[NSNotificationCenter defaultCenter] postNotificationName:NotifJobs object:nil]; }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)moveSelection { [self transferSelection:NO]; }
+- (void)copySelection { [self transferSelection:YES]; }
+- (void)transferSelection:(BOOL)copy {
+    if (!self.sel.count) return;
+    NSArray *paths = self.sel.allObjects;
+    NSMutableArray *folders = [NSMutableArray arrayWithObject:Docs()];
+    [self allFolders:Docs() into:folders exclude:nil];
+    NSMutableArray *dest = [NSMutableArray array];
+    for (NSString *d in folders) {
+        BOOL skip = NO;
+        for (NSString *p in paths) {
+            // Never offer a selected folder itself, anything inside it, or the folder the item already sits in.
+            if ([d isEqualToString:p] || [d hasPrefix:[p stringByAppendingString:@"/"]] || [d isEqualToString:p.stringByDeletingLastPathComponent]) { skip = YES; break; }
+        }
+        if (!skip) [dest addObject:d];
+    }
+    if (!dest.count) { Alert(self, L(@"No other folder", @"مفيش مجلد تاني"), L(@"Create a folder first, then try again.", @"اعمل مجلد الأول وبعدين جرّب تاني.")); return; }
+    NSString *head = copy ? L(@"Copy to", @"انسخ إلى") : L(@"Move to", @"انقل إلى");
+    NSString *sub = paths.count > 1 ? [NSString stringWithFormat:L(@"%lu items", @"%lu عنصر"), (unsigned long)paths.count] : nil;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:head message:sub preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *d in dest) {
+        NSString *rel = [d isEqualToString:Docs()] ? T(@"Home") : [d substringFromIndex:Docs().length + 1];
+        [a addAction:[UIAlertAction actionWithTitle:rel style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self transfer:paths to:d copy:copy]; }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:T(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = self.view; a.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)transfer:(NSArray<NSString *> *)paths to:(NSString *)dir copy:(BOOL)copy {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSUInteger ok = 0, bad = 0;
+    for (NSString *p in paths) {
+        if ([dir isEqualToString:p.stringByDeletingLastPathComponent]) continue;
+        NSString *dst = UniquePath(dir, p.lastPathComponent);
+        BOOL done = copy ? [fm copyItemAtPath:p toPath:dst error:nil] : [fm moveItemAtPath:p toPath:dst error:nil];
+        if (done) ok++; else bad++;
+    }
+    self.selecting = NO; [self.sel removeAllObjects]; [self updateBar]; [self reload]; [[NSNotificationCenter defaultCenter] postNotificationName:NotifJobs object:nil];
+    if (bad) Alert(self, L(@"Could not complete everything", @"معرفتش أكمّل كل حاجة"), [NSString stringWithFormat:@"%lu / %lu", (unsigned long)ok, (unsigned long)paths.count]);
 }
 // The folder is scanned and sorted on a background queue (big folders took seconds on the main thread and froze pull-to-refresh).
 // Attributes are read once per file, not once per sort comparison.

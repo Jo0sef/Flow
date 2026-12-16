@@ -30,23 +30,29 @@ public class SelectTools {
             if (all == null) {
                 all = button(f.a, "selall", true);
                 all.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { filesAll(f); }
+                    @Override public void onClick(View v) { filesDeselect(f); }
                 });
                 p.addView(all, p.indexOfChild(f.selBtn));
             }
-            all.setVisibility(f.selecting ? View.VISIBLE : View.GONE);
-            boolean full = !f.shown.isEmpty() && f.sel.size() >= f.shown.size();
-            all.setText(full ? S.l("Deselect all", "إلغاء التحديد") : S.l("Select all", "تحديد الكل"));
+            // Only there while something is ticked: otherwise the header keeps just the Sort and Trash icons.
+            boolean some = f.selecting && !f.sel.isEmpty();
+            all.setVisibility(some ? View.VISIBLE : View.GONE);
+            all.setText(S.l("Deselect all", "إلغاء التحديد"));
+            // Done is gone; this button is the only text button in the header.
+            f.selBtn.setVisibility(View.GONE);
+            // Delete lives in the bar under the list now, so the title keeps the folder name instead of "Delete (n)".
+            if (f.selecting) {
+                f.title.setText(f.dir.equals(S.docs()) ? S.t("My Files") : f.dir.getName());
+            }
+            FileActions.sync(f);
         } catch (Throwable t) { }
     }
 
-    static void filesAll(FilesScreen f) {
+    /* Clears the selection and leaves select mode. */
+    static void filesDeselect(FilesScreen f) {
         try {
-            boolean full = !f.shown.isEmpty() && f.sel.size() >= f.shown.size();
             f.sel.clear();
-            if (!full) {
-                for (java.io.File x : new ArrayList<java.io.File>(f.shown)) f.sel.add(x.getAbsolutePath());
-            }
+            f.selecting = false;
             f.updateBar();
             f.ad.notifyDataSetChanged();
         } catch (Throwable t) { }

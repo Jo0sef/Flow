@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.53, code 59).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.57, code 63).
 
 ## Important: how this project was made
 
@@ -51,6 +51,15 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.57
+
+Changes since 1.5.53. Package `com.jo0sef.flow2`, code 63, same signing key.
+
+- Files: a Move / Copy / Delete bar floats above the tab bar while anything is selected (`java/com/jo0sef/flow/FileActions.java`). Move and Copy open the folder chooser and apply to the whole selection at once; name clashes still get " (2)". The bar lives in the Files screen's own root so it hides with the screen, and `MainActivity.updateContentMargin` already lifts the content clear of the tab bar and the mini player.
+- Files: the top-right button no longer deletes. `FilesScreen.barTapped` calls `FileActions.barTapped`, which leaves select mode and clears the selection. "Deselect all" is the only text button and it appears only while something is selected (`SelectTools.filesBar`); Done is gone.
+- Files: the title keeps the folder name in select mode instead of turning into a "Delete (n)" label.
+- Trash and Tools: `AppBg.paint` puts a `Ui$Aurora` behind the overlay instead of the flat `S.bg()` colour, so they match the rest of the app (and stay solid black in the app's pure black mode, like every other screen).
 
 ## 1.5.53
 

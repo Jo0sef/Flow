@@ -16,11 +16,7 @@
 
     iput-object p1, p0, Lcom/jo0sef/flow/ToolsView;->a:Lcom/jo0sef/flow/MainActivity;
 
-    invoke-static {}, Lcom/jo0sef/flow/S;->bg()I
-
-    move-result v0
-
-    invoke-virtual {p0, v0}, Lcom/jo0sef/flow/ToolsView;->setBackgroundColor(I)V
+    invoke-static {p0}, Lcom/jo0sef/flow/AppBg;->paint(Landroid/widget/FrameLayout;)V
 
     const/4 v0, 0x1
 
