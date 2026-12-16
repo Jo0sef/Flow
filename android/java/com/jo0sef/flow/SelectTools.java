@@ -30,14 +30,14 @@ public class SelectTools {
             if (all == null) {
                 all = button(f.a, "selall", true);
                 all.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { filesDeselect(f); }
+                    @Override public void onClick(View v) { filesToggle(f); }
                 });
                 p.addView(all, p.indexOfChild(f.selBtn));
             }
-            // Only there while something is ticked: otherwise the header keeps just the Sort and Trash icons.
-            boolean some = f.selecting && !f.sel.isEmpty();
-            all.setVisibility(some ? View.VISIBLE : View.GONE);
-            all.setText(S.l("Deselect all", "إلغاء التحديد"));
+            // Select mode only: one button that toggles the whole list, "Select all" while nothing is ticked, "Deselect all" once something is.
+            boolean some = !f.sel.isEmpty();
+            all.setVisibility(f.selecting ? View.VISIBLE : View.GONE);
+            all.setText(some ? S.l("Deselect all", "إلغاء التحديد") : S.l("Select all", "تحديد الكل"));
             // Done is gone; this button is the only text button in the header.
             f.selBtn.setVisibility(View.GONE);
             // Delete lives in the bar under the list now, so the title keeps the folder name instead of "Delete (n)".
@@ -48,11 +48,14 @@ public class SelectTools {
         } catch (Throwable t) { }
     }
 
-    /* Clears the selection and leaves select mode. */
-    static void filesDeselect(FilesScreen f) {
+    /* Toggles the whole list: ticks everything when nothing is ticked, clears the selection otherwise. */
+    static void filesToggle(FilesScreen f) {
         try {
-            f.sel.clear();
-            f.selecting = false;
+            if (f.sel.isEmpty()) {
+                for (java.io.File x : new ArrayList<java.io.File>(f.shown)) f.sel.add(x.getAbsolutePath());
+            } else {
+                f.sel.clear();
+            }
             f.updateBar();
             f.ad.notifyDataSetChanged();
         } catch (Throwable t) { }

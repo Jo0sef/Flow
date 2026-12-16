@@ -1,6 +1,6 @@
 # Flow iOS (source)
 
-Flow for iPhone, version 1.0.50 (build 57). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
+Flow for iPhone, version 1.0.51 (build 58). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
 
 Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 features were re-implemented and checked against the published binary by comparing the Objective-C method list and string literals. It is a faithful rebuild, not byte-identical.
 
@@ -34,10 +34,13 @@ Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 
 - Files: Delete moved into that bar, so the nav bar in select mode carries one button, Deselect all, which clears the selection and leaves select mode. The "Delete (n)" title and Select all are gone from the nav
 - Lock screen: the now-playing info is published only once the new item's length is known, so an automatic track change no longer leaves the progress bar and both time labels at --:--. `tick()` republishes when the item changes, and the loop restart and the end of the last track refresh it too
 
+## Added after 1.0.50 (1.0.51)
+- Files: in select mode the single top-right button toggles the whole list. It reads "Select all" while nothing is picked and switches to "Deselect all" once something is, and tapping it selects everything or clears the selection. Leaving select mode is the green Select tile
+
 ## Build
 See `build.sh` (unsigned ipa, needs clang, lld and an iPhoneOS SDK). `assets/` is copied into the app bundle (icons, `extractors.js`, QR image).
 
 ## Status
-Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.44 (playlists, Mix, select all, downloads, rotation, RTL rows); 1.0.45 to 1.0.50 were checked by the owner on his iPhone as test builds. Unsigned ipa, sideload it.
+Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.44 (playlists, Mix, select all, downloads, rotation, RTL rows); 1.0.45 to 1.0.51 were checked by the owner on his iPhone as test builds. Unsigned ipa, sideload it.
 
 No keys or secrets belong in this repo.

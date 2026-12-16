@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.57, code 63).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.58, code 64).
 
 ## Important: how this project was made
 
@@ -51,6 +51,12 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.58
+
+Changes since 1.5.57. Package `com.jo0sef.flow2`, code 64, same signing key.
+
+- Files: the top-right text button is a toggle again, shown whenever select mode is on. It reads "Select all" while nothing is ticked and "Deselect all" once something is, and tapping it ticks everything or clears the selection (`SelectTools.filesToggle`). Leaving select mode is the green Select tile.
 
 ## 1.5.57
 

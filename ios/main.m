@@ -3473,17 +3473,14 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
         UIBarButtonItem *sb = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.arrow.down.circle"] menu:[self sortMenu]];
         sb.accessibilityLabel = L(@"Sort", @"ترتيب"); sb.tintColor = Theme.accent;
         self.navigationItem.rightBarButtonItems = @[ tb, sb ]; return; }
-    // Select mode: Delete lives in the bar under the list, so the nav bar carries one button only, Deselect all, where Delete used to be.
-    UIBarButtonItem *da = [[UIBarButtonItem alloc] initWithTitle:L(@"Deselect all", @"إلغاء التحديد") style:UIBarButtonItemStylePlain target:self action:@selector(deselectAllTapped)];
-    da.tintColor = Theme.accent;
-    self.navigationItem.rightBarButtonItems = @[ da ];
-}
-- (void)deselectAllTapped {
-    [self.sel removeAllObjects]; self.selecting = NO;
-    [self updateBar]; [self.table reloadData];
+    // Select mode: one button that toggles the whole list, "Select all" while nothing is picked, "Deselect all" once something is.
+    BOOL some = self.sel.count > 0;
+    UIBarButtonItem *ta = [[UIBarButtonItem alloc] initWithTitle:(some ? L(@"Deselect all", @"إلغاء التحديد") : L(@"Select all", @"تحديد الكل")) style:UIBarButtonItemStylePlain target:self action:@selector(selectAllTapped)];
+    ta.tintColor = Theme.accent;
+    self.navigationItem.rightBarButtonItems = @[ ta ];
 }
 - (void)selectAllTapped {
-    if (self.items.count && self.sel.count >= self.items.count) [self.sel removeAllObjects]; else [self.sel addObjectsFromArray:self.items];
+    if (self.sel.count) [self.sel removeAllObjects]; else [self.sel addObjectsFromArray:self.items];
     [self updateBar]; [self.table reloadData];
 }
 - (void)toggleSelect { self.selecting = !self.selecting; [self.sel removeAllObjects]; [self updateBar]; [self.table reloadData]; }
