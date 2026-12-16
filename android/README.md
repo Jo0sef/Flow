@@ -1,6 +1,6 @@
 # Flow for Android
 
-Android build of Flow (package `com.jo0sef.flow2`, current 1.5.58, code 64).
+Android build of Flow (package `com.jo0sef.flow2`, current 1.5.59, code 65).
 
 ## Important: how this project was made
 
@@ -51,6 +51,12 @@ own versionName. Rules for a release:
 - attach the APK named like `Flow-android-X.Y.Z.apk`
 - the iPhone ipa on another release is ignored (no .apk)
 The prompt text only shows the tag. The release body is not shown in the app.
+
+## 1.5.59
+
+Changes since 1.5.58. Package `com.jo0sef.flow2`, code 65, same signing key.
+
+- Files: the green Select tile turns red while select mode is on and back to green when it is off (`SelectTools.paintTile`, which recolours the tile tagged `seltile` in `FilesScreen.build`), so the active mode is visible at a glance.
 
 ## 1.5.58
 

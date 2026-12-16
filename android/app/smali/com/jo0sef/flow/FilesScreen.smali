@@ -1166,6 +1166,10 @@
 
     move-result-object v5
 
+    const-string v14, "seltile"
+
+    invoke-virtual {v5, v14}, Landroid/view/View;->setTag(Ljava/lang/Object;)V
+
     invoke-virtual {v7, v5}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
 
     .line 54

@@ -3,6 +3,7 @@ package com.jo0sef.flow;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -44,7 +45,26 @@ public class SelectTools {
             if (f.selecting) {
                 f.title.setText(f.dir.equals(S.docs()) ? S.t("My Files") : f.dir.getName());
             }
+            paintTile(f);
             FileActions.sync(f);
+        } catch (Throwable t) { }
+    }
+
+    /* The green Select tile turns red while select mode is on, so the state is visible at a glance. */
+    static void paintTile(FilesScreen f) {
+        try {
+            View host = FileActions.host(f);
+            if (host == null) return;
+            View tile = host.findViewWithTag("seltile");
+            if (!(tile instanceof ViewGroup)) return;
+            int icon = f.selecting ? 0xFFE5484D : 0xFF30D158;
+            int label = f.selecting ? 0xFFE5484D : S.text();
+            ViewGroup g = (ViewGroup) tile;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View c = g.getChildAt(i);
+                if (c instanceof ImageView) ((ImageView) c).setColorFilter(icon);
+                else if (c instanceof TextView) ((TextView) c).setTextColor(label);
+            }
         } catch (Throwable t) { }
     }
 

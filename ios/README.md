@@ -1,6 +1,6 @@
 # Flow iOS (source)
 
-Flow for iPhone, version 1.0.51 (build 58). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
+Flow for iPhone, version 1.0.52 (build 59). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
 
 Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 features were re-implemented and checked against the published binary by comparing the Objective-C method list and string literals. It is a faithful rebuild, not byte-identical.
 
@@ -37,10 +37,13 @@ Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 
 ## Added after 1.0.50 (1.0.51)
 - Files: in select mode the single top-right button toggles the whole list. It reads "Select all" while nothing is picked and switches to "Deselect all" once something is, and tapping it selects everything or clears the selection. Leaving select mode is the green Select tile
 
+## Added after 1.0.51 (1.0.52)
+- Files: the green Select tile turns red while select mode is on and back to green when it is off, so the active mode is visible at a glance
+
 ## Build
 See `build.sh` (unsigned ipa, needs clang, lld and an iPhoneOS SDK). `assets/` is copied into the app bundle (icons, `extractors.js`, QR image).
 
 ## Status
-Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.44 (playlists, Mix, select all, downloads, rotation, RTL rows); 1.0.45 to 1.0.51 were checked by the owner on his iPhone as test builds. Unsigned ipa, sideload it.
+Compiles and links. Method list matches the published 1.0.37 binary. Tested by the owner on an iPhone up to 1.0.44 (playlists, Mix, select all, downloads, rotation, RTL rows); 1.0.45 to 1.0.52 were checked by the owner on his iPhone as test builds. Unsigned ipa, sideload it.
 
 No keys or secrets belong in this repo.

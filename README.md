@@ -35,14 +35,14 @@ Flow is a free media and file downloader for iPhone (iOS 15+) and Android (4.4+)
 
 **iPhone (iOS 15+)**
 
-1. Download the `.ipa` from the [iPhone release v1.0.51](https://github.com/Jo0sef/Flow/releases/tag/v1.0.51).
+1. Download the `.ipa` from the [iPhone release v1.0.52](https://github.com/Jo0sef/Flow/releases/tag/v1.0.52).
 2. Sideload it with [3uTools](https://www.3u.com/) or a similar tool (Sideloadly, AltStore) and a free Apple ID.
 3. A free Apple ID signs the app for 7 days. After that it stops opening and you need to sign it again with the same tool. Your downloaded files stay on the device.
 4. Flow shows a notice when a newer version is out. iOS cannot install updates by itself, so the notice opens the release page.
 
 **Android**
 
-1. Download the `.apk` from the [Android release v1.5.58](https://github.com/Jo0sef/Flow/releases/tag/v1.5.58).
+1. Download the `.apk` from the [Android release v1.5.59](https://github.com/Jo0sef/Flow/releases/tag/v1.5.59).
 2. Open it and allow "install unknown apps" if Android asks.
 3. Later updates: Settings > About > Check for app update.
 4. Coming from Flow 1.5.21 or older? 1.5.22 and later use a new app id, so they install next to the old app. Open the new one, then uninstall the old one (the app offers to do it). Your files in the Flow folder stay.
@@ -61,12 +61,12 @@ A new file is installed only if it parses, defines `flowExtract`, has a higher `
 
 | Platform | Version | Download |
 |---|---|---|
-| iPhone | 1.0.51 | [Flow-v1.0.51.ipa](https://github.com/Jo0sef/Flow/releases/tag/v1.0.51) |
-| Android | 1.5.58 | [Flow-android-1.5.58.apk](https://github.com/Jo0sef/Flow/releases/tag/v1.5.58) |
+| iPhone | 1.0.52 | [Flow-v1.0.52.ipa](https://github.com/Jo0sef/Flow/releases/tag/v1.0.52) |
+| Android | 1.5.59 | [Flow-android-1.5.59.apk](https://github.com/Jo0sef/Flow/releases/tag/v1.5.59) |
 
 ## Build from source
 
-Source is in [`ios/`](ios): the iPhone app as of 1.0.51 (single `main.m`, `Info.plist`, `assets/`). Run `build.sh` with clang, lld and an iPhoneOS SDK (see the header of the script) to get an unsigned `.ipa`, then sign it with your Apple ID. The old 1.0.26 split source is kept in `ios/legacy-1.0.26/`. The Android project (version 1.5.58) is in [`android/`](android). It is an apktool project rebuilt from the published APK plus small Java classes, not the original source (see `android/README.md`). `android/reference/` has readable decompiled Java for reading only. The signing key is not in this repo.
+Source is in [`ios/`](ios): the iPhone app as of 1.0.52 (single `main.m`, `Info.plist`, `assets/`). Run `build.sh` with clang, lld and an iPhoneOS SDK (see the header of the script) to get an unsigned `.ipa`, then sign it with your Apple ID. The old 1.0.26 split source is kept in `ios/legacy-1.0.26/`. The Android project (version 1.5.59) is in [`android/`](android). It is an apktool project rebuilt from the published APK plus small Java classes, not the original source (see `android/README.md`). `android/reference/` has readable decompiled Java for reading only. The signing key is not in this repo.
 
 ### Repo layout
 

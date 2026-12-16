@@ -3310,6 +3310,7 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
 @property(nonatomic) BOOL selecting, loading, reloadAgain, endPull;
 @property(nonatomic, strong) NSMutableSet<NSString *> *sel;
 @property(nonatomic, strong) GlassView *actionBar;
+@property(nonatomic, strong) UIButton *selTile;
 @end
 @implementation FilesVC
 - (UIView *)quickTile:(NSString *)icon title:(NSString *)title color:(UIColor *)col sel:(SEL)s {
@@ -3345,7 +3346,8 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     [q addArrangedSubview:[self quickTile:@"square.and.arrow.down" title:T(@"Import files") color:[UIColor systemBlueColor] sel:@selector(importFiles)]];
     [q addArrangedSubview:[self quickTile:@"photo.on.rectangle" title:T(@"From Photos") color:[UIColor systemPinkColor] sel:@selector(fromPhotos)]];
     [q addArrangedSubview:[self quickTile:@"wand.and.stars" title:L(@"Tools", @"أدوات") color:[UIColor systemPurpleColor] sel:@selector(openTools)]];
-    [q addArrangedSubview:[self quickTile:@"checkmark.circle" title:T(@"Select") color:[UIColor systemGreenColor] sel:@selector(toggleSelect)]];
+    self.selTile = (UIButton *)[self quickTile:@"checkmark.circle" title:T(@"Select") color:[UIColor systemGreenColor] sel:@selector(toggleSelect)];
+    [q addArrangedSubview:self.selTile];
     [self.header addSubview:q];
     [NSLayoutConstraint activateConstraints:@[ [q.topAnchor constraintEqualToAnchor:self.header.topAnchor constant:4], [q.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor constant:10], [q.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor constant:-10], [q.heightAnchor constraintEqualToConstant:70] ]];
     self.search = [UISearchBar new]; self.search.searchBarStyle = UISearchBarStyleMinimal; self.search.placeholder = T(@"Search"); self.search.delegate = self; self.search.autocapitalizationType = UITextAutocapitalizationTypeNone; self.search.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3462,7 +3464,20 @@ static NSData *CoverFind(NSString *fileName, CoverJob *job) {
     [b addTarget:self action:s forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
+// The green Select tile turns red while select mode is on, so the mode is obvious at a glance.
+- (void)paintSelectTile {
+    if (!self.selTile) return;
+    UIColor *tint = self.selecting ? [UIColor systemRedColor] : [UIColor systemGreenColor];
+    UIColor *text = self.selecting ? [UIColor systemRedColor] : UIColor.labelColor;
+    for (UIView *v in self.selTile.subviews) {
+        if ([v isKindOfClass:UILabel.class]) ((UILabel *)v).textColor = text;
+        if ([v isKindOfClass:GlassView.class])
+            for (UIView *w in ((GlassView *)v).content.subviews)
+                if ([w isKindOfClass:UIImageView.class]) ((UIImageView *)w).tintColor = tint;
+    }
+}
 - (void)updateBar {
+    [self paintSelectTile];
     self.actionBar.hidden = !(self.selecting && self.sel.count);
     // MakeTable gives every list a 110pt bottom inset; keep that and add room for this bar while it is up.
     self.table.contentInset = UIEdgeInsetsMake(0, 0, self.actionBar.hidden ? 110 : 176, 0);
