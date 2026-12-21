@@ -3,7 +3,7 @@
 // Bridge provided by the app: http({url, method, headers, body}) -> Promise<{status, headers, text, url}>
 // Each extractor returns {title, thumb, duration, uploader, formats:[...]}
 // format: {id, kind:'muxed'|'video'|'audio', label, detail, ext, size, height, url, headers}
-var FLOW_VERSION = 18;
+var FLOW_VERSION = 19;
 // FLOW_MIN_NATIVE (optional): lowest app native level this file needs. Older apps skip the file.
 function flowSelfTest() { return typeof http === "function" && typeof flowExtract === "function"; }
 var UA_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1';
@@ -519,22 +519,33 @@ function igContext(h) {
   if (!m) return null;
   try { return JSON.parse(JSON.parse('"' + m[1] + '"')); } catch (e) { return null; }
 }
+// Instagram gates some posts (sensitive or age-restricted) to signed-in viewers and answers the
+// signed-out request with the same "Please wait" text it uses for throttling, so the two are told
+// apart by what the rest of the site does at that moment, not by that text alone.
+function igSensitive(h) {
+  return /"sensitive"\s*:\s*true|age_restricted|"is_age_gated"\s*:\s*true|sensitive content|restricted content/i.test(String(h || ''));
+}
 function igRate(status, h) {
   return status === 429 || /Please wait a few minutes before you try again/i.test(h) || /"message"\s*:\s*"Please wait/i.test(h) || /rate.?limit/i.test(h);
 }
-var IG_SEEDED = false;
+var IG_SEEDED = false, IG_SEED_OK = false;
 // Instagram sets csrftoken and mid on the home page, and the embed endpoints behave better with them.
+// It also shows whether this connection is being throttled as a whole or only this one post is refused.
 async function igSeed(force) {
   if (IG_SEEDED && !force) return;
   IG_SEEDED = true;
-  try { await http({ url: 'https://www.instagram.com/', timeout: 8, headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } }); } catch (e) { }
+  try {
+    var r = await http({ url: 'https://www.instagram.com/', timeout: 8, headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } });
+    var t = (r && r.text) || '';
+    IG_SEED_OK = !!r && r.status === 200 && t.length > 20000 && !igRate(r.status, t);
+  } catch (e) { IG_SEED_OK = false; }
 }
 async function instagram(url) {
   var code = igCode(url);
   if (!code) throw new Error('Instagram: paste a link to a post or reel');
   await igSeed();
   var eu = ['https://www.instagram.com/p/' + code + '/embed/captioned/', 'https://www.instagram.com/reel/' + code + '/embed/captioned/', 'https://www.instagram.com/p/' + code + '/embed/'];
-  var html = '', vu = null, priv = false, wall = false, rate = false, net = 0, tries = 0, gone = false, withheld = false, rendered = false;
+  var html = '', vu = null, priv = false, wall = false, rate = false, net = 0, tries = 0, gone = false, withheld = false, rendered = false, sens = false, restricted = false;
   for (var attempt = 0; attempt < 3 && !vu; attempt++) {
     if (attempt) { await flowSleep(700 * attempt * attempt); await igSeed(true); }
     for (var q = 0; q < eu.length && !vu; q++) {
@@ -544,6 +555,7 @@ async function instagram(url) {
       html = r.text || '';
       if (igPrivate(html)) priv = true;
       if (igWall(html)) wall = true;
+      if (igSensitive(html)) sens = true;
       if (igRate(r.status, html)) { rate = true; break; }   // the other shapes will be throttled too: come back later
       if (igGone(html)) gone = true;
       if (/EmbeddedMediaImage|class="Caption"|"shortcode_media"\s*:\s*\{/.test(html)) rendered = true;
@@ -570,6 +582,7 @@ async function instagram(url) {
       var hp = rp.text || '';
       if (igPrivate(hp)) priv = true;
       if (igWall(hp)) wall = true;
+      if (igSensitive(hp)) sens = true;
       if (igRate(rp.status, hp)) rate = true;
       if (igGone(hp)) gone = true;
       if (!html || hp.length > html.length) html = hp;
@@ -585,12 +598,17 @@ async function instagram(url) {
       if (thp && !th) th = thp;
     }
   }
+  // Same "Please wait" answer, two different causes: if Instagram is serving the rest of the site
+  // normally, this post is gated, not the connection throttled.
+  var pageRate = rp ? igRate(rp.status, hp) : false;
+  if (!vu && (sens || (rate && IG_SEED_OK && rp && !pageRate))) { restricted = true; rate = false; }
   // A public post whose media Instagram itself withholds: the JSON still names it as a video, but no file.
   if (!vu && (/"copyright_blocked"\s*:\s*true/.test(html) || (sm && sm.is_video && !sm.video_url) || (pageAlive && !rendered))) withheld = true;
   if (!vu) {
-    var igTrail = ' [' + [priv ? 'private' : '', wall ? 'wall' : '', rate ? 'rate-limit' : '', gone ? 'not-found' : '', withheld ? 'media-withheld' : '', tries + ' tries'].filter(function (x) { return x; }).join(',') + ']';
+    var igTrail = ' [' + [priv ? 'private' : '', wall ? 'wall' : '', restricted ? 'restricted' : '', rate ? 'rate-limit' : '', gone ? 'not-found' : '', withheld ? 'media-withheld' : '', tries + ' tries'].filter(function (x) { return x; }).join(',') + ']';
     if (priv) throw new Error('Instagram: no public video was found. Private accounts, or posts that need login, are not supported.' + igTrail);
     if (wall) throw new Error('IG_NEEDS_LOGIN: Instagram asked for a login for this post. It is not private, but Instagram will not show it without a signed-in session.' + igTrail);
+    if (restricted) throw new Error('IG_RESTRICTED: Instagram only shows this post to signed-in viewers. It looks restricted or age-gated, so it is not a rate limit and waiting will not help.' + igTrail);
     if (rate) throw new Error('IG_RATE_LIMIT: Instagram is limiting requests from this connection. Waiting a minute and trying again usually works.' + igTrail);
     if (gone) throw new Error('IG_NOT_FOUND: Instagram says this post does not exist. The link may be wrong, or the post was deleted.' + igTrail);
     if (withheld) throw new Error('IG_MEDIA_BLOCKED: this post is public, but Instagram is not giving the app a video file for it. Some posts are like this, often over music or copyright. Nothing to download.' + igTrail);
