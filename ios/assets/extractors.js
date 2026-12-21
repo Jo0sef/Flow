@@ -3,7 +3,7 @@
 // Bridge provided by the app: http({url, method, headers, body}) -> Promise<{status, headers, text, url}>
 // Each extractor returns {title, thumb, duration, uploader, formats:[...]}
 // format: {id, kind:'muxed'|'video'|'audio', label, detail, ext, size, height, url, headers}
-var FLOW_VERSION = 19;
+var FLOW_VERSION = 20;
 // FLOW_MIN_NATIVE (optional): lowest app native level this file needs. Older apps skip the file.
 function flowSelfTest() { return typeof http === "function" && typeof flowExtract === "function"; }
 var UA_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1';
@@ -254,9 +254,20 @@ async function youtubePlaylist(url){
 
 // ---------- X / Twitter ----------
 function tweetId(u) { var m = u.match(/status(?:es)?\/(\d+)/); return m ? m[1] : null; }
+// X shut the syndication endpoint to signed-out clients (it answers 403 to everything now), so it is
+// tried first and then the public mirror is used. Both give the same shapes the app already understands.
 async function twitter(url) {
   var id = tweetId(url);
   if (!id) throw new Error('Could not find the post id in this link');
+  var first = null;
+  try { return await twitterSyndication(id); } catch (e) { first = e; }
+  try { return await twitterMirror(id); } catch (e) {
+    if (/HTTP 404/.test(String(e.message))) throw e;   // the post really is gone or protected
+    var a = String((first && first.message) || '').slice(0, 40), b = String(e.message || '').slice(0, 40);
+    throw new Error('X_REFUSED: X did not answer for this post. It blocks signed-out requests, so this is not the link. [' + a + ' | ' + b + ']');
+  }
+}
+async function twitterSyndication(id) {
   var token = ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
   var r = await http({ url: 'https://cdn.syndication.twimg.com/tweet-result?id=' + id + '&lang=en&token=' + token, headers: { 'User-Agent': UA_DESK } });
   if (r.status !== 200) throw new Error('X: the post is not public or not available (HTTP ' + r.status + ')');
@@ -285,6 +296,44 @@ async function twitter(url) {
   return out;
 }
 
+// Public mirror of the post data, no account and no key: api.fxtwitter.com/status/<id>.
+async function twitterMirror(id) {
+  var r = await http({ url: 'https://api.fxtwitter.com/status/' + id, headers: { 'User-Agent': UA_DESK, 'Accept': 'application/json' } });
+  if (r.status === 404) throw new Error('X: the post is not public or not available (HTTP 404)');
+  if (r.status !== 200) throw new Error('X: the post is not public or not available (HTTP ' + r.status + ')');
+  var d = null;
+  try { d = JSON.parse(r.text); } catch (e) { throw new Error('X: could not read the post'); }
+  var t = (d && d.tweet) || {};
+  var md = t.media || {};
+  var vids = md.videos || [];
+  if (!vids.length) {
+    var photos = md.photos || [];
+    if (!photos.length) throw new Error('X: this post has no video');
+    var po = { title: (t.text || 'X post').slice(0, 80), uploader: (t.author && t.author.name) || '', thumb: (photos[0].url || photos[0].media_url_https) || '', duration: 0, formats: [] };
+    photos.forEach(function (p, i) {
+      var u = p.url || p.media_url_https || '';
+      if (!u) return;
+      po.formats.push({ id: 'p' + i, kind: 'muxed', label: 'Photo ' + (i + 1), detail: 'Original', ext: 'jpg', size: 0, url: u + (u.indexOf('?') < 0 ? '?name=orig' : ''), headers: {} });
+    });
+    return po;
+  }
+  var out = { title: (t.text || 'X video').replace(/https:\/\/t\.co\/\w+/g, '').trim().slice(0, 80) || 'X video',
+    uploader: (t.author && t.author.name) || '', thumb: vids[0].thumbnail_url || '', duration: Math.round(vids[0].duration || 0), formats: [] };
+  var seen = {};
+  vids.forEach(function (v, vi) {
+    var pre = vids.length > 1 ? ('Video ' + (vi + 1) + ' \u00b7 ') : '';
+    var vars = (v.variants || []).filter(function (x) { return (x.content_type || '') === 'video/mp4' && x.url; })
+      .sort(function (a, b) { return (b.bitrate || 0) - (a.bitrate || 0); });
+    vars.forEach(function (x, xi) {
+      if (seen[x.url]) return; seen[x.url] = 1;
+      var hm = x.url.match(/\/(\d+)x(\d+)\//);
+      var hh = hm ? Math.min(parseInt(hm[1], 10), parseInt(hm[2], 10)) : Math.min(v.width || 0, v.height || 0);
+      out.formats.push({ id: 'xm' + (vi + 1) + '_' + (x.bitrate || xi), kind: 'muxed', label: pre + (hh ? (hh + 'p') : 'MP4'), detail: 'MP4', ext: 'mp4', height: hh || 0, size: 0, url: x.url, headers: {} });
+    });
+  });
+  if (!out.formats.length) throw new Error('X: no MP4 variants found');
+  return out;
+}
 
 // Read size and real resolution of an MP4 URL with one small ranged request (size from Content-Range, size of picture from the tkhd box).
 async function probeMp4(url, headers) {
