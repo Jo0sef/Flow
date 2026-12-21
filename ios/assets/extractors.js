@@ -3,7 +3,7 @@
 // Bridge provided by the app: http({url, method, headers, body}) -> Promise<{status, headers, text, url}>
 // Each extractor returns {title, thumb, duration, uploader, formats:[...]}
 // format: {id, kind:'muxed'|'video'|'audio', label, detail, ext, size, height, url, headers}
-var FLOW_VERSION = 17;
+var FLOW_VERSION = 18;
 // FLOW_MIN_NATIVE (optional): lowest app native level this file needs. Older apps skip the file.
 function flowSelfTest() { return typeof http === "function" && typeof flowExtract === "function"; }
 var UA_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1';
@@ -512,6 +512,13 @@ function igWall(h) {
   return /loginForm|LoginAndSignupPage/i.test(h) || /"require_login"\s*:\s*true/.test(h) ||
          /\/accounts\/login\/?(\?next=)?/.test(h) || /Please log in to continue/i.test(h) || /You must log in/i.test(h);
 }
+function igGone(h) { return /may be broken, or the post may have been removed|Sorry, this page isn't available|The link you followed may be broken/i.test(String(h || '')); }
+// The embed page carries the post's own JSON in contextJSON, including a copyright/music flag.
+function igContext(h) {
+  var m = String(h || '').match(/"contextJSON"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  if (!m) return null;
+  try { return JSON.parse(JSON.parse('"' + m[1] + '"')); } catch (e) { return null; }
+}
 function igRate(status, h) {
   return status === 429 || /Please wait a few minutes before you try again/i.test(h) || /"message"\s*:\s*"Please wait/i.test(h) || /rate.?limit/i.test(h);
 }
@@ -527,7 +534,7 @@ async function instagram(url) {
   if (!code) throw new Error('Instagram: paste a link to a post or reel');
   await igSeed();
   var eu = ['https://www.instagram.com/p/' + code + '/embed/captioned/', 'https://www.instagram.com/reel/' + code + '/embed/captioned/', 'https://www.instagram.com/p/' + code + '/embed/'];
-  var html = '', vu = null, priv = false, wall = false, rate = false, net = 0, tries = 0;
+  var html = '', vu = null, priv = false, wall = false, rate = false, net = 0, tries = 0, gone = false, withheld = false, rendered = false;
   for (var attempt = 0; attempt < 3 && !vu; attempt++) {
     if (attempt) { await flowSleep(700 * attempt * attempt); await igSeed(true); }
     for (var q = 0; q < eu.length && !vu; q++) {
@@ -538,6 +545,8 @@ async function instagram(url) {
       if (igPrivate(html)) priv = true;
       if (igWall(html)) wall = true;
       if (igRate(r.status, html)) { rate = true; break; }   // the other shapes will be throttled too: come back later
+      if (igGone(html)) gone = true;
+      if (/EmbeddedMediaImage|class="Caption"|"shortcode_media"\s*:\s*\{/.test(html)) rendered = true;
       var flat = html.replace(/\\+\//g, '/').replace(/\\+"/g, '"').replace(/\\u0026/g, '&');
       var g = flat.match(/"video_url"\s*:\s*"(https:[^"]+)"/) || flat.match(/"video_versions"\s*:\s*\[\s*\{[^\]]*?"url"\s*:\s*"(https:[^"]+)"/);
       if (g) { vu = g[1]; break; }
@@ -551,15 +560,40 @@ async function instagram(url) {
   var th = html.match(/"display_url"\s*:\s*"([^"]+)"/) || html.match(/class="EmbeddedMediaImage"[^>]+src="([^"]+)"/);
   var cap = html.match(/class="Caption"[\s\S]*?<\/a>([\s\S]*?)<div/);
   var title = cap ? cap[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  var ctx = igContext(html), sm = (ctx && ctx.gql_data && ctx.gql_data.shortcode_media) || null;
+  if (!vu && sm) { vu = sm.video_url || null; if (!title && sm.edge_media_to_caption && sm.edge_media_to_caption.edges[0]) title = sm.edge_media_to_caption.edges[0].node.text.slice(0, 80); }
+  // Nothing in the embeds. The post page sometimes carries the media the embed withholds, so read it once.
   if (!vu) {
-    var j = html.match(/"contextJSON"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-    if (j) { try { var o = JSON.parse(JSON.parse('"' + j[1] + '"')); var sm = o.gql_data && o.gql_data.shortcode_media; if (sm) { vu = sm.video_url; if (!title && sm.edge_media_to_caption.edges[0]) title = sm.edge_media_to_caption.edges[0].node.text.slice(0, 80); } } catch (e) {} }
+    var rp = null;
+    try { rp = await http({ url: 'https://www.instagram.com/reel/' + code + '/', headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } }); } catch (e) { rp = null; }
+    if (rp) {
+      var hp = rp.text || '';
+      if (igPrivate(hp)) priv = true;
+      if (igWall(hp)) wall = true;
+      if (igRate(rp.status, hp)) rate = true;
+      if (igGone(hp)) gone = true;
+      if (!html || hp.length > html.length) html = hp;
+      var flatp = hp.replace(/\\+\//g, '/').replace(/\\+"/g, '"').replace(/\\u0026/g, '&');
+      var gp = flatp.match(/"video_url"\s*:\s*"(https:[^"]+)"/) || flatp.match(/"video_versions"\s*:\s*\[\s*\{[^\]]*?"url"\s*:\s*"(https:[^"]+)"/) ||
+               flatp.match(/"playable_url"\s*:\s*"(https:[^"]+)"/) || hp.match(/<meta[^>]+property="og:video(?::secure_url)?"[^>]+content="([^"]+)"/);
+      if (gp) vu = gp[1];
+      if (!vu) { var ctx2 = igContext(hp); if (ctx2 && ctx2.gql_data && ctx2.gql_data.shortcode_media) sm = ctx2.gql_data.shortcode_media; }
+      // The post page names the post and shows its picture, so it exists: the embed was refusing, not a dead link.
+      var pageAlive = /<meta property="og:title"|"media_id"\s*:/.test(hp) && !igGone(hp);
+      if (pageAlive) gone = false;
+      var thp = html.match(/"display_url"\s*:\s*"([^"]+)"/) || html.match(/class="EmbeddedMediaImage"[^>]+src="([^"]+)"/);
+      if (thp && !th) th = thp;
+    }
   }
+  // A public post whose media Instagram itself withholds: the JSON still names it as a video, but no file.
+  if (!vu && (/"copyright_blocked"\s*:\s*true/.test(html) || (sm && sm.is_video && !sm.video_url) || (pageAlive && !rendered))) withheld = true;
   if (!vu) {
-    var igTrail = ' [' + [priv ? 'private' : '', wall ? 'wall' : '', rate ? 'rate-limit' : '', tries + ' tries'].filter(function (x) { return x; }).join(',') + ']';
+    var igTrail = ' [' + [priv ? 'private' : '', wall ? 'wall' : '', rate ? 'rate-limit' : '', gone ? 'not-found' : '', withheld ? 'media-withheld' : '', tries + ' tries'].filter(function (x) { return x; }).join(',') + ']';
     if (priv) throw new Error('Instagram: no public video was found. Private accounts, or posts that need login, are not supported.' + igTrail);
     if (wall) throw new Error('IG_NEEDS_LOGIN: Instagram asked for a login for this post. It is not private, but Instagram will not show it without a signed-in session.' + igTrail);
     if (rate) throw new Error('IG_RATE_LIMIT: Instagram is limiting requests from this connection. Waiting a minute and trying again usually works.' + igTrail);
+    if (gone) throw new Error('IG_NOT_FOUND: Instagram says this post does not exist. The link may be wrong, or the post was deleted.' + igTrail);
+    if (withheld) throw new Error('IG_MEDIA_BLOCKED: this post is public, but Instagram is not giving the app a video file for it. Some posts are like this, often over music or copyright. Nothing to download.' + igTrail);
     throw new Error('Instagram: no public video was found. Private accounts, or posts that need login, are not supported.' + igTrail);
   }
   vu = igClean(vu);
