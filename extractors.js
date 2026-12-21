@@ -3,7 +3,7 @@
 // Bridge provided by the app: http({url, method, headers, body}) -> Promise<{status, headers, text, url}>
 // Each extractor returns {title, thumb, duration, uploader, formats:[...]}
 // format: {id, kind:'muxed'|'video'|'audio', label, detail, ext, size, height, url, headers}
-var FLOW_VERSION = 15;
+var FLOW_VERSION = 17;
 // FLOW_MIN_NATIVE (optional): lowest app native level this file needs. Older apps skip the file.
 function flowSelfTest() { return typeof http === "function" && typeof flowExtract === "function"; }
 var UA_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1';
@@ -14,6 +14,8 @@ function fixEsc(s) {
           .replace(/\\\//g, '/').replace(/\\"/g, '"').replace(/&amp;/g, '&').replace(/\\\\/g, '\\');
 }
 function human(n) { return n; }
+// The iOS bridge has no timer and Android's WebView does, so retries are spaced where a timer exists.
+function flowSleep(ms) { return new Promise(function (res) { if (typeof setTimeout === 'function') setTimeout(res, ms); else res(); }); }
 
 // ---------- YouTube ----------
 function ytId(u) {
@@ -267,12 +269,17 @@ async function twitter(url) {
     photos.forEach(function (p, i) { o.formats.push({ id: 'p' + i, kind: 'muxed', label: 'Photo ' + (i + 1), detail: 'Original', ext: 'jpg', size: 0, url: p.media_url_https + (p.media_url_https.indexOf('?') < 0 ? '?name=orig' : ''), headers: {} }); });
     return o;
   }
-  var m = media[0];
+  var first = media[0];
   var out = { title: (t.text || 'X video').replace(/https:\/\/t\.co\/\w+/g, '').trim().slice(0, 80) || 'X video', uploader: (t.user && t.user.name) || '',
-    thumb: m.media_url_https, duration: Math.round(((m.video_info.duration_millis) || 0) / 1000), formats: [] };
-  m.video_info.variants.filter(function (v) { return v.content_type === 'video/mp4'; }).sort(function (a, b) { return (b.bitrate || 0) - (a.bitrate || 0); }).forEach(function (v) {
-    var hm = v.url.match(/\/(\d+)x(\d+)\//);
-    out.formats.push({ id: 'x' + (v.bitrate || 0), kind: 'muxed', label: hm ? (Math.min(hm[1], hm[2]) + 'p') : 'MP4', detail: 'MP4', ext: 'mp4', height: hm ? Math.min(hm[1], hm[2]) : 0, size: 0, url: v.url, headers: {} });
+    thumb: first.media_url_https, duration: Math.round(((first.video_info.duration_millis) || 0) / 1000), formats: [] };
+  // One post can hold several videos or GIFs: offer every one, not only the first.
+  media.forEach(function (md, mi) {
+    var pre = media.length > 1 ? ('Video ' + (mi + 1) + ' \u00b7 ') : '';
+    md.video_info.variants.filter(function (v) { return v.content_type === 'video/mp4'; }).sort(function (a, b) { return (b.bitrate || 0) - (a.bitrate || 0); }).forEach(function (v, vi) {
+      var hm = v.url.match(/\/(\d+)x(\d+)\//);
+      var hh = hm ? Math.min(hm[1], hm[2]) : 0;
+      out.formats.push({ id: 'x' + (mi + 1) + '_' + (v.bitrate || vi), kind: 'muxed', label: pre + (hh ? (hh + 'p') : 'MP4'), detail: 'MP4', ext: 'mp4', height: hh, size: 0, url: v.url, headers: {} });
+    });
   });
   if (!out.formats.length) throw new Error('X: no MP4 variants found');
   return out;
@@ -320,33 +327,110 @@ async function fillSizes(formats) {
 }
 
 // ---------- Facebook ----------
+// Links the Facebook app hands out (share, fb.watch, l.php) and the flx/warn interstitial hide the
+// real address, and a walled page answers 200 with a login form instead of the video. Both are
+// resolved first, so a share link on a public video is never reported as private.
+var FB_CRAWLER_UA = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
+function fbNorm(url) {
+  var u = String(url || '').trim();
+  u = u.replace(/^https?:\/\/(www\.|m\.|web\.|mbasic\.)?(facebook|fb)\.com/i, 'https://www.facebook.com');
+  u = u.replace(/([?&])(mibextid|ref|refsrc|sfnsn|rdid|share_url|fs|t)=[^&]*/g, '$1');
+  return u.replace(/\?&/, '?').replace(/[?&]+$/, '').replace(/&{2,}/g, '&');
+}
+function fbVid(u) {
+  return (u.match(/\/reel\/(\d+)/) || u.match(/\/videos\/(?:[^\/]+\/)?(\d+)/) || u.match(/[?&]v=(\d+)/) || u.match(/\/watch\/?\?.*?v=(\d+)/) || [])[1] || null;
+}
+// /flx/warn?u=... and /l.php?u=... carry the real address in u=
+function fbUnwrap(u) {
+  if (!/\/flx\/warn|\/l\.php|\/r\.php/.test(u)) return null;
+  var m = u.match(/[?&]u=([^&]+)/);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+}
+function fbVidFromHtml(h) {
+  h = String(h || '');
+  var pats = [/"video_id"\s*:\s*"(\d+)"/, /"videoId"\s*:\s*"(\d+)"/, /"reel_id"\s*:\s*"(\d+)"/,
+              /<meta[^>]+property="og:url"[^>]+content="[^"]*\/videos\/(?:[^\/"]+\/)?(\d+)/,
+              /<meta[^>]+property="og:url"[^>]+content="[^"]*\/reel\/(\d+)/];
+  for (var i = 0; i < pats.length; i++) { var m = h.match(pats[i]); if (m) return m[1]; }
+  return null;
+}
+function fbWall(h) {
+  h = String(h || '');
+  return /id="login_form"/.test(h) || /id="loginbutton"/.test(h) || /"login_form"\s*:/.test(h) ||
+         /\/login\/\?next=/.test(h) || /checkpoint\/block/i.test(h) || /You must log in to continue/i.test(h);
+}
+function fbOgVideo(h) {
+  h = String(h || '');
+  var m = h.match(/<meta[^>]+property="og:video(?::secure_url|:url)?"[^>]*?content="([^"]+)"/) ||
+          h.match(/<meta[^>]+content="([^"]+)"[^>]*?property="og:video(?::secure_url|:url)?"/);
+  return m ? fixEsc(m[1]) : null;
+}
+function fbH(ua) { return { 'User-Agent': ua, 'Accept-Language': 'en-US,en;q=0.9' }; }
+async function fbGet(u, ua) {
+  try { var r = await http({ url: u, headers: fbH(ua) }); return { url: r.url || u, text: r.text || '', status: r.status }; }
+  catch (e) { return { url: u, text: '', status: 0 }; }
+}
 async function facebook(url) {
-  var u = url.replace(/^https?:\/\/(www\.|m\.|web\.|mbasic\.)?(facebook|fb)\.com/i, 'https://www.facebook.com');
-  var vid = (u.match(/\/reel\/(\d+)/) || u.match(/\/videos\/(?:[^\/]+\/)?(\d+)/) || u.match(/[?&]v=(\d+)/) || u.match(/\/watch\/?\?.*?v=(\d+)/) || [])[1];
-  var H = function (ua) { return { 'User-Agent': ua, 'Accept-Language': 'en-US,en;q=0.9' }; };
-  var tries = [{ url: u, headers: H(UA_DESK) }, { url: u.replace('www.facebook.com', 'm.facebook.com'), headers: H(UA_IOS) }];
-  if (vid) {
-    tries.push({ url: 'https://www.facebook.com/watch/?v=' + vid, headers: H(UA_DESK) });
-    tries.push({ url: 'https://m.facebook.com/watch/?v=' + vid, headers: H(UA_IOS) });
-    tries.push({ url: 'https://www.facebook.com/video/embed?video_id=' + vid, headers: H(UA_DESK) });
-    tries.push({ url: 'https://mbasic.facebook.com/video.php?v=' + vid, headers: H(UA_IOS) });
+  var u = fbNorm(url), log = [], walled = false;
+  // 1. Resolve share links, fb.watch, l.php and the flx/warn interstitial to a real address.
+  for (var hop = 0; hop < 3; hop++) {
+    var w = fbUnwrap(u);
+    if (w) { u = fbNorm(w); log.push('unwrapped'); continue; }
+    if (fbVid(u) && !/\/share\//.test(u)) break;
+    var r0 = await fbGet(u, UA_DESK);
+    if (fbWall(r0.text)) walled = true;
+    var next = fbNorm(r0.url || u);
+    if (fbVid(next)) { u = next; log.push('resolved'); break; }
+    var id = fbVidFromHtml(r0.text);
+    if (id) { u = 'https://www.facebook.com/videos/' + id + '/'; log.push('id from page'); break; }
+    if (next !== u) { u = next; log.push('redirect'); continue; }
+    break;
   }
-  tries.push({ url: 'https://www.facebook.com/plugins/video.php?show_text=false&href=' + encodeURIComponent(u), headers: H(UA_DESK) });
-  var hd = null, sd = null, html = '', dashV = [], dashA = null, log = [];
+  var vid = fbVid(u);
+  var tries = [{ url: u, ua: UA_DESK }, { url: u.replace('www.facebook.com', 'm.facebook.com'), ua: UA_IOS }];
+  if (vid) {
+    tries.push({ url: 'https://www.facebook.com/watch/?v=' + vid, ua: UA_DESK });
+    tries.push({ url: 'https://m.facebook.com/watch/?v=' + vid, ua: UA_IOS });
+    tries.push({ url: 'https://www.facebook.com/video/embed?video_id=' + vid, ua: UA_DESK });
+    tries.push({ url: 'https://mbasic.facebook.com/video.php?v=' + vid, ua: UA_IOS });
+  }
+  tries.push({ url: 'https://www.facebook.com/plugins/video.php?show_text=false&href=' + encodeURIComponent(u), ua: UA_DESK });
+  var hd = null, sd = null, html = '', dashV = [], dashA = null, sdCrawl = false;
   for (var i = 0; i < tries.length && !(hd && dashA); i++) {
-    var r0 = null;
-    try { r0 = await http(tries[i]); } catch (e) { log.push('x'); continue; }
-    var h0 = r0.text || '';
-    var g = fbCollect(h0);
+    var r1 = await fbGet(tries[i].url, tries[i].ua);
+    var h1 = r1.text || '';
+    if (!h1) { log.push('x'); continue; }
+    if (fbWall(h1)) walled = true;
+    var g = fbCollect(h1);
     log.push((g.hd ? 'H' : '-') + (g.sd ? 'S' : '-') + (g.v.length ? 'D' : '-') + (g.a ? 'A' : '-'));
     if (g.hd && !hd) hd = g.hd;
     if (g.sd && !sd) sd = g.sd;
     if (g.v.length > dashV.length) dashV = g.v;
     if (g.a && !dashA) dashA = g.a;
-    if (!sd && !hd) { var ogv = h0.match(/<meta property="og:video(?::secure_url)?" content="([^"]+)"/); if (ogv) sd = fixEsc(ogv[1]); }
-    if (!html || (/og:title/.test(h0) && !/og:title/.test(html))) html = h0;
+    if (!sd && !hd) { var ogv = fbOgVideo(h1); if (ogv) sd = ogv; }
+    if (!html || (/og:title/.test(h1) && !/og:title/.test(html))) html = h1;
   }
-  if (!hd && !sd && !dashV.length) throw new Error('Facebook: no public video was found at this link. Private videos, or ones needing login, are not supported.');
+  // 2. Last resort when the page is walled or the video has embedding turned off: the crawler user
+  //    agent still gets og:video for content Facebook serves to link previews.
+  if (!hd && !sd && !dashV.length) {
+    var targets = [u];
+    if (vid) targets.push('https://www.facebook.com/watch/?v=' + vid);
+    for (var t = 0; t < targets.length && !sd; t++) {
+      var rc = await fbGet(targets[t], FB_CRAWLER_UA);
+      if (!rc.text) continue;
+      var ogc = fbOgVideo(rc.text);
+      if (ogc && /fbcdn|\.mp4|\.webm/.test(ogc)) { sd = ogc; sdCrawl = true; log.push('crawler'); }
+      else if (fbWall(rc.text)) walled = true;
+      if (!html) html = rc.text;
+    }
+  }
+  if (!hd && !sd && !dashV.length) {
+    var trail = log.join(',');
+    trail = /[A-Za-z]{2,}/.test(trail) ? (' [' + trail + ']') : '';   // only when a step actually did something
+    if (walled) throw new Error('FB_NEEDS_LOGIN: Facebook asked for a login for this video. It is not private, but Facebook will not show it without a signed-in session.' + trail);
+    throw new Error('Facebook: no public video was found at this link. Private videos, or ones needing login, are not supported.' + trail);
+  }
   var t = html.match(/<meta property="og:title" content="([^"]*)"/);
   var th = html.match(/<meta property="og:image" content="([^"]+)"/);
   var out = { title: t ? decodeEnt(fixEsc(t[1])) : 'Facebook video', uploader: '', thumb: th ? fixEsc(th[1]) : '', duration: 0, formats: [] };
@@ -358,11 +442,12 @@ async function facebook(url) {
   });
   var topH = 0; dashV.forEach(function (v) { if (v.h > topH) topH = v.h; });
   if (hd && !(topH >= 720 && dashA)) out.formats.push({ id: 'fhd', kind: 'muxed', label: 'HD', detail: 'MP4', ext: 'mp4', size: 0, url: hd, headers: h });
-  if (sd && sd !== hd) out.formats.push({ id: 'fsd', kind: 'muxed', label: 'SD', detail: 'MP4', ext: 'mp4', size: 0, url: sd, headers: h });
+  var hC = { 'User-Agent': FB_CRAWLER_UA, 'Referer': 'https://www.facebook.com/' };
+  if (sd && sd !== hd) out.formats.push({ id: 'fsd', kind: 'muxed', label: 'SD', detail: 'MP4', ext: 'mp4', size: 0, url: sd, headers: sdCrawl ? hC : h });
   if (!sd && !hd && !dashA) { var best = dashV.slice().sort(function (x, y) { return y.h - x.h; })[0]; out.formats.push({ id: 'fd', kind: 'muxed', label: best.h + 'p', detail: 'MP4 (no sound)', ext: 'mp4', size: 0, url: best.url, headers: h }); }
   var audSrc = sd || hd || (dashV[0] && dashV[0].url);
   if (dashA) out.formats.push({ id: 'faud', kind: 'audio', label: 'Audio', detail: 'M4A', ext: 'm4a', size: 0, url: dashA, headers: h });
-  else if (audSrc) out.formats.push({ id: 'faud', kind: 'audio', label: 'Audio', detail: 'M4A (taken from the video)', ext: 'm4a', size: 0, url: audSrc, headers: h, extractAudio: true });
+  else if (audSrc) out.formats.push({ id: 'faud', kind: 'audio', label: 'Audio', detail: 'M4A (taken from the video)', ext: 'm4a', size: 0, url: audSrc, headers: (sdCrawl && audSrc === sd) ? hC : h, extractAudio: true });
   await fillSizes(out.formats);
   var aud = out.formats.filter(function (f) { return f.kind === 'audio'; })[0];
   if (aud && aud.extractAudio) { var src = out.formats.filter(function (f) { return f.url === aud.url && f.kind !== 'audio'; })[0]; if (src && src.size) aud.size = Math.round(src.size * 0.12); }
@@ -421,16 +506,44 @@ function decodeEnt(s) {
 // ---------- Instagram ----------
 function igCode(u) { var m = u.match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/); return m ? m[1] : null; }
 function igClean(u) { return String(u || '').replace(/\\u0026/g, '&').replace(/\\+\//g, '/').replace(/&amp;/g, '&').replace(/\\/g, '').trim(); }
+// The three answers Instagram gives that are not a missing video, so they get their own messages.
+function igPrivate(h) { return /This account is private/i.test(h) || /"is_private"\s*:\s*true/.test(h) || /Restricted profile/i.test(h); }
+function igWall(h) {
+  return /loginForm|LoginAndSignupPage/i.test(h) || /"require_login"\s*:\s*true/.test(h) ||
+         /\/accounts\/login\/?(\?next=)?/.test(h) || /Please log in to continue/i.test(h) || /You must log in/i.test(h);
+}
+function igRate(status, h) {
+  return status === 429 || /Please wait a few minutes before you try again/i.test(h) || /"message"\s*:\s*"Please wait/i.test(h) || /rate.?limit/i.test(h);
+}
+var IG_SEEDED = false;
+// Instagram sets csrftoken and mid on the home page, and the embed endpoints behave better with them.
+async function igSeed(force) {
+  if (IG_SEEDED && !force) return;
+  IG_SEEDED = true;
+  try { await http({ url: 'https://www.instagram.com/', timeout: 8, headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } }); } catch (e) { }
+}
 async function instagram(url) {
   var code = igCode(url);
   if (!code) throw new Error('Instagram: paste a link to a post or reel');
-  var html = '', vu = null, eu = ['https://www.instagram.com/p/' + code + '/embed/captioned/', 'https://www.instagram.com/reel/' + code + '/embed/captioned/', 'https://www.instagram.com/p/' + code + '/embed/'];
-  for (var q = 0; q < eu.length && !vu; q++) {
-    try { var r = await http({ url: eu[q], headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } }); html = r.text || ''; } catch (e) { continue; }
-    var flat = html.replace(/\\+\//g, '/').replace(/\\+"/g, '"').replace(/\\u0026/g, '&');
-    var g = flat.match(/"video_url"\s*:\s*"(https:[^"]+)"/) || flat.match(/"video_versions"\s*:\s*\[\s*\{[^\]]*?"url"\s*:\s*"(https:[^"]+)"/);
-    if (g) { vu = g[1]; break; }
-    if (q < eu.length - 1 && !/video/.test(flat)) continue;
+  await igSeed();
+  var eu = ['https://www.instagram.com/p/' + code + '/embed/captioned/', 'https://www.instagram.com/reel/' + code + '/embed/captioned/', 'https://www.instagram.com/p/' + code + '/embed/'];
+  var html = '', vu = null, priv = false, wall = false, rate = false, net = 0, tries = 0;
+  for (var attempt = 0; attempt < 3 && !vu; attempt++) {
+    if (attempt) { await flowSleep(700 * attempt * attempt); await igSeed(true); }
+    for (var q = 0; q < eu.length && !vu; q++) {
+      tries++;
+      var r = null;
+      try { r = await http({ url: eu[q], headers: { 'User-Agent': UA_IOS, 'Accept-Language': 'en-US,en;q=0.9' } }); } catch (e) { net++; continue; }
+      html = r.text || '';
+      if (igPrivate(html)) priv = true;
+      if (igWall(html)) wall = true;
+      if (igRate(r.status, html)) { rate = true; break; }   // the other shapes will be throttled too: come back later
+      var flat = html.replace(/\\+\//g, '/').replace(/\\+"/g, '"').replace(/\\u0026/g, '&');
+      var g = flat.match(/"video_url"\s*:\s*"(https:[^"]+)"/) || flat.match(/"video_versions"\s*:\s*\[\s*\{[^\]]*?"url"\s*:\s*"(https:[^"]+)"/);
+      if (g) { vu = g[1]; break; }
+      if (q < eu.length - 1 && !/video/.test(flat)) continue;
+    }
+    if (!vu && !rate && !net) break;   // nothing was throttled or broken: trying again would give the same page
   }
   var m;
   if (!vu) { m = html.match(/"video_url"\s*:\s*"([^"]+)"/); if (m) vu = fixEsc(m[1]); }
@@ -442,7 +555,13 @@ async function instagram(url) {
     var j = html.match(/"contextJSON"\s*:\s*"((?:[^"\\]|\\.)*)"/);
     if (j) { try { var o = JSON.parse(JSON.parse('"' + j[1] + '"')); var sm = o.gql_data && o.gql_data.shortcode_media; if (sm) { vu = sm.video_url; if (!title && sm.edge_media_to_caption.edges[0]) title = sm.edge_media_to_caption.edges[0].node.text.slice(0, 80); } } catch (e) {} }
   }
-  if (!vu) throw new Error('Instagram: no public video was found. Private accounts, or posts that need login, are not supported.');
+  if (!vu) {
+    var igTrail = ' [' + [priv ? 'private' : '', wall ? 'wall' : '', rate ? 'rate-limit' : '', tries + ' tries'].filter(function (x) { return x; }).join(',') + ']';
+    if (priv) throw new Error('Instagram: no public video was found. Private accounts, or posts that need login, are not supported.' + igTrail);
+    if (wall) throw new Error('IG_NEEDS_LOGIN: Instagram asked for a login for this post. It is not private, but Instagram will not show it without a signed-in session.' + igTrail);
+    if (rate) throw new Error('IG_RATE_LIMIT: Instagram is limiting requests from this connection. Waiting a minute and trying again usually works.' + igTrail);
+    throw new Error('Instagram: no public video was found. Private accounts, or posts that need login, are not supported.' + igTrail);
+  }
   vu = igClean(vu);
   if (!/^https?:\/\/[^\/\s]+\//.test(vu)) throw new Error('Instagram: could not read the video address. Try again later.');
   var h = { 'User-Agent': UA_IOS, 'Referer': 'https://www.instagram.com/' };
@@ -454,13 +573,53 @@ async function instagram(url) {
 }
 
 // ---------- TikTok ----------
+// TikTok's bot mitigation answers with an empty body and an x-tt-system-error header. A visit to the
+// home page first gives the session its cookies, which avoids most of those answers.
+var TT_SEEDED = false;
+var TT_H = { 'User-Agent': UA_DESK, 'Accept-Language': 'en-US,en;q=0.9' };
+async function ttSeed(force) {
+  if (TT_SEEDED && !force) return;
+  TT_SEEDED = true;
+  try { await http({ url: 'https://www.tiktok.com/', timeout: 8, headers: TT_H }); } catch (e) { }
+}
+function ttHeader(h, name) {
+  if (!h) return '';
+  for (var k in h) if (String(k).toLowerCase() === name) return String(h[k]);
+  return '';
+}
+function ttBlocked(r) {
+  var sys = ttHeader(r.headers, 'x-tt-system-error');
+  if (sys && sys !== '0') return true;
+  if (r.status === 403 || r.status === 429) return true;
+  var t = r.text || '';
+  if (!t) return true;
+  if (t.length < 1024 && !/__UNIVERSAL_DATA_FOR_REHYDRATION__|SIGI_STATE/.test(t)) return true;
+  return false;
+}
+function ttGone(h) { return /Couldn't find this account|Video currently unavailable|This video is unavailable|"statusCode":10204|Sorry, we couldn't find this page/i.test(h); }
 async function tiktok(url) {
-  var r = await http({ url: url, headers: { 'User-Agent': UA_DESK, 'Accept-Language': 'en-US,en;q=0.9' } });
-  var html = r.text || '';
-  var m = html.match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
-  if (!m) m = html.match(/<script id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/);
-  if (!m) throw new Error('TikTok: could not read the page. Try again, or open the video and copy its link again.');
-  var data = JSON.parse(m[1]);
+  await ttSeed();
+  var html = '', mm = null, blocked = 0, soft = 0, tries = 0, gone = false;
+  for (var a = 0; a < 3 && !mm; a++) {
+    if (a) { await flowSleep(600 * a * a); await ttSeed(true); }
+    var r = null;
+    tries++;
+    try { r = await http({ url: url, headers: TT_H }); } catch (e) { blocked++; continue; }
+    html = r.text || '';
+    var m1 = html.match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
+    if (!m1) m1 = html.match(/<script id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/);
+    if (m1) { mm = m1; break; }
+    if (ttGone(html)) { gone = true; break; }
+    if (ttBlocked(r)) { blocked++; continue; }
+    soft++;
+  }
+  if (!mm) {
+    if (gone) throw new Error('TikTok: this video is not available publicly.');
+    if (blocked) throw new Error('TT_BLOCKED: TikTok blocked the request (bot check) after ' + tries + ' tries. Waiting a minute, or switching to mobile data, usually works.');
+    if (soft) throw new Error('TikTok: could not read the page after ' + tries + ' tries. Try again, or open the video and copy its link again.');
+    throw new Error('TikTok: could not read the page. Try again, or open the video and copy its link again.');
+  }
+  var data = JSON.parse(mm[1]);
   var item = null;
   var scope = data['__DEFAULT_SCOPE__'];
   if (scope && scope['webapp.video-detail']) item = scope['webapp.video-detail'].itemInfo && scope['webapp.video-detail'].itemInfo.itemStruct;
