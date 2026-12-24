@@ -1,6 +1,6 @@
 # Flow iOS (source)
 
-Flow for iPhone, version 1.0.57 (build 64). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
+Flow for iPhone, version 1.0.58 (build 65). Single file Objective-C app (`main.m`), no storyboards, no dependencies. Bundle id com.jo0sef.flow.
 
 Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 features were re-implemented and checked against the published binary by comparing the Objective-C method list and string literals. It is a faithful rebuild, not byte-identical.
 
@@ -42,6 +42,10 @@ Rebuilt from the GitHub source 1.0.26 plus the published 1.0.37 ipa. The 1.0.37 
 
 ## Added after 1.0.52 (1.0.57)
 - Back: in the Arabic (right to left) interface going back is a swipe in from the right edge towards the left, and the left edge does nothing; English keeps the built-in left-edge swipe. Gesture recognisers never fired here in Arabic (a screen-edge one resolves its edges through the layout direction, and pans on the page and on the window were silent too), so the app does not use one: `FlowWindow`, a `UIWindow` subclass, reads the touches in `sendEvent:` without consuming them, takes the points in window coordinates, and pops the selected tab's navigation stack. `FlowNavDelegate` switches UIKit's own pop gesture off in Arabic and re-asserts it on every page shown, since UIKit re-enables it as the stack changes.
+
+## Added after 1.0.57 (1.0.58)
+- Player: the mini player follows a track that changes on its own. The title is read from the player in `MiniRefresh` instead of being fixed when the bar was built, so an automatic next track renames the bar without rebuilding it; a track with no cover of its own now falls back to the music or film icon instead of keeping the previous track's cover
+- Add: the extractor's machine codes for a login wall, a rate limit, a restricted or deleted post and a blocked request are turned into a sentence in the app language, next to `AGE_RESTRICTED`: `FB_NEEDS_LOGIN`, `IG_NEEDS_LOGIN`, `IG_RATE_LIMIT`, `IG_RESTRICTED`, `IG_MEDIA_BLOCKED`, `IG_NOT_FOUND`, `TT_BLOCKED`, `X_REFUSED`
 
 ## Build
 See `build.sh` (unsigned ipa, needs clang, lld and an iPhoneOS SDK). `assets/` is copied into the app bundle (icons, `extractors.js`, QR image).

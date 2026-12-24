@@ -2130,6 +2130,14 @@ static void PlaylistRun(UIViewController *vc, NSArray *items, int n, int height)
 // Turns the machine codes from extractors.js into a message in the app language.
 static NSString *LocalizeErr(NSString *m) {
     if ([m hasPrefix:@"AGE_RESTRICTED"]) return L(@"This video is age-restricted. YouTube only plays it for signed-in accounts, so Flow cannot download it.", @"الفيديو ده متقيّد بالعمر. يوتيوب بيشغّله للحسابات المسجّلة بس، فمقدرش أنزّله.");
+    if ([m hasPrefix:@"FB_NEEDS_LOGIN"]) return L(@"Facebook asked for a login for this video. It is not private, but Facebook will not show it without a signed-in session.", @"فيسبوك طلب تسجيل دخول للفيديو ده. الفيديو مش خاص، بس فيسبوك مش بيوريه من غير تسجيل دخول.");
+    if ([m hasPrefix:@"IG_NEEDS_LOGIN"]) return L(@"Instagram asked for a login for this post. It is not private, but Instagram will not show it without a signed-in session.", @"إنستجرام طلب تسجيل دخول للمنشور ده. المنشور مش خاص، بس إنستجرام مش بيوريه من غير تسجيل دخول.");
+    if ([m hasPrefix:@"IG_RATE_LIMIT"]) return L(@"Instagram is limiting requests from this connection. Waiting a minute and trying again usually works.", @"إنستجرام بيمنع الطلبات الكتير من الشبكة دي. استنى دقيقة وجرّب تاني، عادةً بيشتغل.");
+    if ([m hasPrefix:@"IG_RESTRICTED"]) return L(@"Instagram only shows this post to signed-in viewers. It is restricted or age-gated, so it is not a rate limit and waiting will not help.", @"إنستجرام بيعرض المنشور ده للحسابات المسجّلة بس. شكله متقيّد أو متقيّد بالعمر، فدي مش مشكلة طلبات كتير والاستنى مش هيفيد.");
+    if ([m hasPrefix:@"IG_MEDIA_BLOCKED"]) return L(@"This post is public, but Instagram is not giving the app a video file for it. Some posts are like this, often over music or copyright. Nothing to download.", @"المنشور ده عام، بس إنستجرام مش بيبعت للتطبيق ملف فيديو ليه. فيه منشورات كده، غالبًا بسبب الموسيقى أو حقوق النشر. مفيش حاجة تتحمل.");
+    if ([m hasPrefix:@"IG_NOT_FOUND"]) return L(@"Instagram says this post does not exist. The link may be wrong, or the post was deleted.", @"إنستجرام بيقول إن المنشور مش موجود. ممكن الرابط غلط أو المنشور اتمسح.");
+    if ([m hasPrefix:@"TT_BLOCKED"]) return L(@"TikTok blocked the request (bot check). Waiting a minute, or switching to mobile data, usually works.", @"تيك توك منع الطلب (فحص بوت). استنى دقيقة أو حوّل على داتا الموبايل، عادةً بيشتغل.");
+    if ([m hasPrefix:@"X_REFUSED"]) return L(@"X did not answer for this post. It refuses requests from signed-out apps, so the link is probably fine.", @"X مردّش على المنشور ده. بيمنع الطلبات من غير تسجيل دخول، فالرابط غالبًا سليم.");
     if ([m hasPrefix:@"MIX_NEEDS_LOGIN"]) return L(@"This Mix is personal (My Mix) or not available without signing in, so Flow cannot read it.", @"الميكس ده شخصي (My Mix) أو مش متاح من غير تسجيل دخول، فمقدرش أقراه.");
     return m;
 }
@@ -4437,12 +4445,18 @@ static UIViewController *MakeSettingsRoot(void) {
 }
 @end
 #pragma mark - Mini player bar (shown above the tab bar while a minimized player keeps playing)
-static GlassView *gMiniBar; static UIButton *gMiniPlay; static UIImageView *gMiniIc;
+static GlassView *gMiniBar; static UIButton *gMiniPlay; static UIImageView *gMiniIc; static UILabel *gMiniTitle;
 static void MiniRefresh(void) {
     if (!gMiniBar || !gActivePlayer) return;
     BOOL playing = gActivePlayer.player.timeControlStatus != AVPlayerTimeControlStatusPaused;
+    // The bar is built once, for the track that was playing then. An automatic change moves the player on
+    // without rebuilding it, so the title has to be read again here or it keeps naming the old track.
+    NSString *nm = CleanTitle(gActivePlayer.path.lastPathComponent.stringByDeletingPathExtension);
+    if (gMiniTitle && ![gMiniTitle.text isEqualToString:nm]) gMiniTitle.text = nm;
     UIImage *cov = gActivePlayer.art.image;
     if (cov && gMiniIc) { gMiniIc.image = cov; gMiniIc.contentMode = UIViewContentModeScaleAspectFill; gMiniIc.clipsToBounds = YES; gMiniIc.layer.cornerRadius = 8; gMiniIc.tintColor = nil; }
+    // Same reason: a new track with no cover of its own would otherwise keep the previous track's cover.
+    else if (gMiniIc) { gMiniIc.image = Sym(gActivePlayer.audio ? @"music.note" : @"film", 18, UIFontWeightSemibold); gMiniIc.contentMode = UIViewContentModeCenter; gMiniIc.tintColor = Theme.accent; }
     SetBtnContent(gMiniPlay, Sym(playing ? @"pause.fill" : @"play.fill", 19, UIFontWeightBold), nil, UIColor.whiteColor, 16, 21);
 }
 static FlowTabs *MiniHost(void);
@@ -4450,7 +4464,7 @@ static void MiniInset(CGFloat b) {
     FlowTabs *h = MiniHost(); if (!h) return;
     for (UIViewController *vc in h.viewControllers) { UIEdgeInsets i = vc.additionalSafeAreaInsets; if (i.bottom != b) { i.bottom = b; vc.additionalSafeAreaInsets = i; } }
 }
-static void MiniHide(void) { [gMiniBar removeFromSuperview]; gMiniBar = nil; gMiniPlay = nil; gMiniIc = nil; MiniInset(0); }
+static void MiniHide(void) { [gMiniBar removeFromSuperview]; gMiniBar = nil; gMiniPlay = nil; gMiniIc = nil; gMiniTitle = nil; MiniInset(0); }
 static FlowTabs *MiniHost(void) {
     for (UIWindow *w in UIApplication.sharedApplication.windows) if ([w.rootViewController isKindOfClass:FlowTabs.class]) return (FlowTabs *)w.rootViewController;
     return nil;
@@ -4469,6 +4483,7 @@ static void MiniShow(PlayerVC *p) {
     }] forControlEvents:UIControlEventTouchUpInside];
     UIImageView *ic = [[UIImageView alloc] initWithImage:Sym(p.audio ? @"music.note" : @"film", 18, UIFontWeightSemibold)]; ic.tintColor = Theme.accent; ic.contentMode = UIViewContentModeCenter; ic.translatesAutoresizingMaskIntoConstraints = NO; ic.userInteractionEnabled = NO; gMiniIc = ic;
     UILabel *t = Label(CleanTitle(p.path.lastPathComponent.stringByDeletingPathExtension), 14, UIFontWeightBold, UIColor.whiteColor); t.lineBreakMode = NSLineBreakByTruncatingTail; t.userInteractionEnabled = NO;
+    gMiniTitle = t;
     UIButton *pl = [UIButton buttonWithType:UIButtonTypeCustom]; pl.translatesAutoresizingMaskIntoConstraints = NO; gMiniPlay = pl;
     [pl addAction:[UIAction actionWithHandler:^(UIAction *a) { [gActivePlayer togglePlay]; MiniRefresh(); }] forControlEvents:UIControlEventTouchUpInside];
     UIButton *x = [UIButton buttonWithType:UIButtonTypeCustom]; x.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4534,7 +4549,7 @@ static void MiniShow(PlayerVC *p) {
     @try { [self.aurora removeFromSuperview]; self.aurora = nil; } @catch (NSException *e) { RecordIssue([@"aurora " stringByAppendingString:e.reason ?: @""]); self.aurora = nil; }
     self.window.rootViewController = tb;
     if (self.aurora) [self.window insertSubview:self.aurora atIndex:0];
-    gMiniBar = nil; gMiniPlay = nil; gMiniIc = nil;
+    gMiniBar = nil; gMiniPlay = nil; gMiniIc = nil; gMiniTitle = nil;
     if (gActivePlayer && gActivePlayer.minimized) MiniShow(gActivePlayer);
     @try {
         tb.view.tintColor = Theme.accent; self.window.tintColor = Theme.accent;
